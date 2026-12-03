@@ -1,8 +1,3 @@
-//! The Android backend: AES-GCM under a non-exportable AndroidKeyStore key, and one file per
-//! store in the app's no-backup folder, so backup and device transfer leave the ciphertext out.
-//!
-//! The store logic is plain Rust and runs on any host. Only the JNI Keystore is Android-only.
-
 mod file;
 #[cfg(target_os = "android")]
 mod jni;
@@ -22,26 +17,21 @@ use crate::{
 };
 use keystore::{Keystore, Policy};
 
-/// The Android backend. It keeps no state of its own: each call names its store in its options.
 pub(crate) struct AndroidBackend {
     keystore: Arc<dyn Keystore>,
 }
 
 impl AndroidBackend {
-    /// The backend on this device's AndroidKeyStore.
     #[cfg(target_os = "android")]
     pub(crate) fn new() -> Self {
         Self::with_keystore(Arc::new(jni::Jni))
     }
 
-    /// The backend on `keystore`. Tests use a fake here.
     pub(crate) fn with_keystore(keystore: Arc<dyn Keystore>) -> Self {
         Self { keystore }
     }
 }
 
-/// Runs blocking Keystore and file work off the engine thread. A panic on that thread is a
-/// backend failure, and the store stays usable.
 async fn run<R: Send + 'static>(
     work: impl FnOnce() -> R + Send + 'static,
 ) -> Result<R, SecureStorageError> {
@@ -50,7 +40,6 @@ async fn run<R: Send + 'static>(
         .map_err(|_| SecureStorageError::new(ErrorKind::Backend))
 }
 
-/// Boxes a call's work, so each method of [`Backend`] reads the same way.
 fn call<R: Send + 'static>(
     backend: &AndroidBackend,
     options: &PlatformOptions,
@@ -136,8 +125,6 @@ impl Backend for AndroidBackend {
         Box::pin(async move { work.await? })
     }
 
-    /// Removes the store's file and key. The core calls it once, after a `KeyInvalidated` with
-    /// `reset_on_error`, and retries the call once.
     fn reset_store<'a>(
         &'a self,
         options: &'a PlatformOptions,

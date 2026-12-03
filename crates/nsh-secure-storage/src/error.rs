@@ -1,40 +1,22 @@
-//! The errors a store reports. They carry a stable code and the key's name, never a value.
-
 use std::fmt;
 
-/// What went wrong, as a stable code; see [`SecureStorageError::code`].
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ErrorKind {
-    /// The store is locked or not readable right now; retry after unlock.
     Locked,
-    /// The platform cannot do what was asked here (no store, or an option not built yet).
     NotAvailable,
-    /// The page is not a secure context, so the web's crypto is missing. Opened over HTTPS or on localhost, it works.
     InsecureContext,
-    /// The platform's key for this data was permanently invalidated.
     KeyInvalidated,
-    /// Stored data cannot be decoded, or failed its integrity check.
     Corrupt,
-    /// The user dismissed an authentication prompt.
     AuthCancelled,
-    /// Authentication was attempted and failed.
     AuthFailed,
-    /// The app is not allowed to use the store group it asked for.
     MissingEntitlement,
-    /// The key is empty or contains a NUL character.
     InvalidKey,
-    /// The key was invalidated, the store was reset, and the retry failed too.
     ResetFailed,
-    /// The store holds data, but its key is gone (a restore brought back the data alone). The data is kept.
     KeyMissing,
-    /// The platform store failed; `status` holds its own code where it has one.
     Backend,
 }
 
-/// A failed store operation.
-///
-/// `Display` and `Debug` name the code, the key and the platform status. Neither holds a value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SecureStorageError {
     kind: ErrorKind,
@@ -43,7 +25,6 @@ pub struct SecureStorageError {
 }
 
 impl SecureStorageError {
-    /// An error of `kind`, without a key or a platform status.
     pub fn new(kind: ErrorKind) -> Self {
         Self {
             kind,
@@ -52,36 +33,30 @@ impl SecureStorageError {
         }
     }
 
-    /// The same error, naming the key it concerns.
     #[must_use]
     pub fn with_key(mut self, key: impl Into<String>) -> Self {
         self.key = Some(key.into());
         self
     }
 
-    /// The same error, carrying the platform's own status code.
     #[must_use]
     pub fn with_status(mut self, status: i32) -> Self {
         self.status = Some(status);
         self
     }
 
-    /// What went wrong.
     pub fn kind(&self) -> ErrorKind {
         self.kind
     }
 
-    /// The key the error concerns, when there is one.
     pub fn key(&self) -> Option<&str> {
         self.key.as_deref()
     }
 
-    /// The platform's status code, when the platform gave one.
     pub fn status(&self) -> Option<i32> {
         self.status
     }
 
-    /// The stable code, such as `ERR_SECURE_STORAGE_LOCKED`. Apps match on this.
     pub fn code(&self) -> &'static str {
         match self.kind {
             ErrorKind::Locked => "ERR_SECURE_STORAGE_LOCKED",
@@ -100,7 +75,6 @@ impl SecureStorageError {
         }
     }
 
-    /// What to do about it, in one sentence. Never includes a value.
     pub fn message(&self) -> &'static str {
         match self.kind {
             ErrorKind::Locked => "The store is locked. Unlock the device and try again.",

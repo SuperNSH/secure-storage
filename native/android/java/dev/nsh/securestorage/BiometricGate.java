@@ -12,28 +12,16 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
-/**
- * Shows the system biometric prompt and waits for its one outcome. The Rust side loads this class
- * from a dex, because JNI cannot subclass {@link BiometricPrompt.AuthenticationCallback}. The
- * argument of {@link #apply} is {@code Object[] {Context, title, subtitle, negative, authenticators,
- * confirm}}, with the last two as decimal text and "true" or "false". The result is an Integer.
- */
 public final class BiometricGate implements Function<Object, Object> {
-    /** The prompt succeeded. */
     static final int OK = 0;
-    /** The user cancelled, pressed the negative button, or the prompt timed out. */
     static final int CANCELLED = 1;
-    /** Authentication failed for good: too many attempts, or a lockout. */
     static final int FAILED = 2;
-    /** No biometric hardware, nothing enrolled, or no device credential. */
     static final int UNAVAILABLE = 3;
-    /** Anything else. */
     static final int ERROR = 4;
 
     private static final long TIMEOUT_SECONDS = 120;
     private static final int DEVICE_CREDENTIAL = 0x8000;
 
-    /** Collects the first outcome. Later callbacks are ignored, so a call resolves once. */
     private static final class Outcome extends BiometricPrompt.AuthenticationCallback {
         private final AtomicBoolean done = new AtomicBoolean(false);
         private final AtomicInteger result = new AtomicInteger(ERROR);
@@ -57,21 +45,20 @@ public final class BiometricGate implements Function<Object, Object> {
         }
     }
 
-    /** Maps a BiometricPrompt error code to an outcome. */
     static int classify(int errorCode) {
         switch (errorCode) {
-            case 5: // BIOMETRIC_ERROR_CANCELED
-            case 10: // BIOMETRIC_ERROR_USER_CANCELED
-            case 13: // BIOMETRIC_ERROR_NEGATIVE_BUTTON
-            case 3: // BIOMETRIC_ERROR_TIMEOUT
+            case 5:
+            case 10:
+            case 13:
+            case 3:
                 return CANCELLED;
-            case 7: // BIOMETRIC_ERROR_LOCKOUT
-            case 9: // BIOMETRIC_ERROR_LOCKOUT_PERMANENT
+            case 7:
+            case 9:
                 return FAILED;
-            case 1: // BIOMETRIC_ERROR_HW_UNAVAILABLE
-            case 11: // BIOMETRIC_ERROR_NO_BIOMETRICS
-            case 12: // BIOMETRIC_ERROR_HW_NOT_PRESENT
-            case 14: // BIOMETRIC_ERROR_NO_DEVICE_CREDENTIAL
+            case 1:
+            case 11:
+            case 12:
+            case 14:
                 return UNAVAILABLE;
             default:
                 return ERROR;
@@ -114,7 +101,6 @@ public final class BiometricGate implements Function<Object, Object> {
         if (Build.VERSION.SDK_INT >= 30) {
             builder.setAllowedAuthenticators(authenticators);
         }
-        // A prompt that accepts the device credential has its own fallback button and refuses a negative one.
         if (!credential || Build.VERSION.SDK_INT < 30) {
             builder.setNegativeButton(
                     negative,

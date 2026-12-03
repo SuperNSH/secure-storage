@@ -3,18 +3,12 @@ import { asStorageError, checkKey } from "./errors";
 import { memoryBackend } from "./memory";
 import type { SecureStorageOptions } from "./options";
 
-/** What a store is made from: its options and the backend that keeps the values. */
 export interface SecureStorageConfig extends SecureStorageOptions {
   backend: BackendFactory;
 }
 
-/** Called with the new value, or `null` after a delete, for one key. */
 export type ValueListener = (value: string | null) => void;
 
-/**
- * A handle to one store. Writes and deletes made through it reach its listeners and its
- * `useSecureValue` bindings. Every method rejects with a `SecureStorageError` that has a `code`.
- */
 export class SecureStorage {
   private readonly backend: StorageBackend;
   private readonly listeners = new Map<string, Set<ValueListener>>();
@@ -24,12 +18,10 @@ export class SecureStorage {
     this.backend = backend(options);
   }
 
-  /** A store in memory. Its values end with the app; for tests and for data that stays in memory. */
   static memory(initialValues?: Record<string, string>): SecureStorage {
     return new SecureStorage({ backend: memoryBackend({ initialValues }) });
   }
 
-  /** Stores `value` under `key`. A `null` value deletes the key. */
   async write({ key, value }: { key: string; value: string | null }): Promise<void> {
     checkKey(key);
     try {
@@ -41,7 +33,6 @@ export class SecureStorage {
     this.notify(key, value);
   }
 
-  /** The value under `key`, or `null` when there is none. */
   async read({ key }: { key: string }): Promise<string | null> {
     checkKey(key);
     try {
@@ -51,7 +42,6 @@ export class SecureStorage {
     }
   }
 
-  /** Whether a value is stored under `key`. */
   async containsKey({ key }: { key: string }): Promise<boolean> {
     checkKey(key);
     try {
@@ -61,7 +51,6 @@ export class SecureStorage {
     }
   }
 
-  /** Removes the value under `key`. A key that is not there is not an error. */
   async delete({ key }: { key: string }): Promise<void> {
     checkKey(key);
     try {
@@ -72,7 +61,6 @@ export class SecureStorage {
     this.notify(key, null);
   }
 
-  /** Every key and value of the store, in key order. */
   async readAll(): Promise<StoredEntry[]> {
     try {
       return await this.backend.readAll();
@@ -81,10 +69,8 @@ export class SecureStorage {
     }
   }
 
-  /** Removes every value. Listeners of the removed keys hear `null`. */
   async deleteAll(): Promise<void> {
     try {
-      // Keys are read only when someone listens: the values stay out of JavaScript otherwise.
       const keys = this.listeners.size === 0 ? [] : (await this.backend.readAll()).map((e) => e.key);
       await this.backend.deleteAll();
       for (const key of keys) this.notify(key, null);
@@ -93,10 +79,6 @@ export class SecureStorage {
     }
   }
 
-  /**
-   * Calls `listener` after each write or delete of `key` made through this handle. Returns the
-   * function that ends it. Registering one function twice counts once.
-   */
   registerListener({ key, listener }: { key: string; listener: ValueListener }): () => void {
     checkKey(key);
     let set = this.listeners.get(key);
@@ -108,7 +90,6 @@ export class SecureStorage {
     return () => this.unregisterListener({ key, listener });
   }
 
-  /** Ends one listener of `key`. */
   unregisterListener({ key, listener }: { key: string; listener: ValueListener }): void {
     const set = this.listeners.get(key);
     if (set === undefined) return;
@@ -116,17 +97,14 @@ export class SecureStorage {
     if (set.size === 0) this.listeners.delete(key);
   }
 
-  /** Ends every listener of `key`. */
   unregisterAllListenersForKey({ key }: { key: string }): void {
     this.listeners.delete(key);
   }
 
-  /** Ends every listener of this handle. */
   unregisterAllListeners(): void {
     this.listeners.clear();
   }
 
-  /** How many listeners are registered: for one key, or all of them. */
   listenerCount(key?: string): number {
     if (key !== undefined) return this.listeners.get(key)?.size ?? 0;
     let count = 0;
@@ -134,7 +112,6 @@ export class SecureStorage {
     return count;
   }
 
-  /** Whether the platform's protected data is readable now. Always `true` where there is none. */
   async isCupertinoProtectedDataAvailable(): Promise<boolean> {
     try {
       return await this.backend.isProtectedDataAvailable();
@@ -143,7 +120,6 @@ export class SecureStorage {
     }
   }
 
-  /** Calls `listener` when protected data becomes available or unavailable. Returns the stop. */
   onCupertinoProtectedDataAvailabilityChanged(listener: (available: boolean) => void): () => void {
     return this.backend.onProtectedDataChange(listener);
   }
@@ -155,7 +131,6 @@ export class SecureStorage {
       try {
         listener(value);
       } catch {
-        // Names the key only: a listener's error text could hold anything.
         console.error(`a secure storage listener for ${JSON.stringify(key)} threw`);
       }
     }

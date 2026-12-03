@@ -1,6 +1,3 @@
-//! The Windows backend against keyring-core's mock store and a folder in the temp directory. It
-//! runs on every host: Credential Manager and the login keychain are never opened.
-
 use std::{
     fs,
     future::Future,
@@ -20,7 +17,6 @@ use nsh_secure_storage::{
     WindowsBackend, WriteOptions,
 };
 
-/// A folder for one test, removed when the test ends.
 struct Scratch(PathBuf);
 
 impl Scratch {
@@ -48,7 +44,6 @@ fn block_on<T>(future: impl Future<Output = T>) -> T {
         .block_on(future)
 }
 
-/// A store for `app`, on `keys` (the mock Credential Manager) and `root` (the values folder).
 fn storage(keys: &Arc<CredentialStore>, root: &Path, app: &str, account: &str) -> SecureStorage {
     let mut platform = PlatformOptions::default();
     platform.windows.app_id = Some(app.to_owned());
@@ -72,8 +67,6 @@ fn write(storage: SecureStorage, key: &str, value: &str) -> Result<(), SecureSto
     block_on(storage.write(key, Some(value), &WriteOptions::default()))
 }
 
-/// The mock credential that holds the key of one store. `service` and `user` are the encoded
-/// app and store names the backend uses.
 fn key_entry(keys: &Arc<CredentialStore>, app: &str, account: &str) -> Entry {
     keys.build(
         &BASE64_URL_SAFE_NO_PAD.encode(app),
@@ -83,7 +76,6 @@ fn key_entry(keys: &Arc<CredentialStore>, app: &str, account: &str) -> Entry {
     .expect("the mock builds an entry")
 }
 
-/// Every `.values` file under `root`.
 fn values_files(root: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
     let mut folders = vec![root.to_path_buf()];
@@ -118,7 +110,6 @@ fn windows_values_file_round_trips() {
         "an empty value is a value, not absent"
     );
 
-    // A new handle on the same store, as after a restart, reads what was written.
     let again = storage(&keys, &scratch.0, "com.example.app", "nsh_secure_storage");
     assert_eq!(read(again, "token").unwrap().as_deref(), Some("abc"));
     let all = block_on(again.read_all(&Default::default())).unwrap();
@@ -160,7 +151,6 @@ fn windows_file_is_written_atomically() {
     ));
     let before = fs::read(&file).unwrap();
 
-    // A folder where the temporary file belongs makes the write fail before the rename.
     fs::create_dir(&temporary).unwrap();
     assert!(
         write(store, "token", "after").is_err(),
@@ -278,7 +268,6 @@ fn a_failed_credential_lookup_never_replaces_the_key() {
     let cred: &mock::Cred = entry.as_any().downcast_ref().expect("a mock credential");
     let key_before = entry.get_secret().unwrap();
 
-    // The Credential Manager lookup fails once: the write must fail, not make a new key.
     cred.set_error(KeyringError::PlatformFailure(Box::new(
         std::io::Error::other("transient"),
     )));

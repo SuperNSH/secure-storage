@@ -1,8 +1,5 @@
 #![cfg(target_os = "linux")]
 
-//! The Linux backend on a real Secret Service. Runs only in the Docker image (`tools/linux-test`),
-//! where a throwaway keyring is unlocked for the run. Set `NSH_SECURE_STORAGE_LINUX_TESTS=1` to run.
-
 use std::{future::Future, sync::Arc};
 
 use nsh_secure_storage::{
@@ -25,7 +22,6 @@ fn block_on<T>(future: impl Future<Output = T>) -> T {
         .block_on(future)
 }
 
-/// A store on the real Secret Service. Each test uses its own name, and removes it at the end.
 fn storage(account: &str) -> SecureStorage {
     let mut platform = PlatformOptions::default();
     platform.linux.account_name = account.to_owned();
@@ -43,7 +39,6 @@ fn write(storage: SecureStorage, key: &str, value: &str) -> Result<(), SecureSto
     block_on(storage.write(key, Some(value), &WriteOptions::default()))
 }
 
-/// Removes every value of `storage` when the test ends, even when it fails.
 struct Cleanup(SecureStorage);
 
 impl Drop for Cleanup {

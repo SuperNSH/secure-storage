@@ -1,5 +1,3 @@
-//! The store's operations, listeners and ordering, on the memory backend. No UI is involved.
-
 use std::{
     collections::BTreeMap,
     future::Future,
@@ -15,10 +13,8 @@ use nsh_secure_storage::{
 };
 use zeroize::Zeroizing;
 
-/// A store operation's pending result, boxed so several can wait together.
 type Pending = Pin<Box<dyn Future<Output = Result<(), SecureStorageError>> + 'static>>;
 
-/// Runs one future to its end on this thread.
 fn block_on<T>(future: impl Future<Output = T>) -> T {
     struct Unpark(thread::Thread);
     impl Wake for Unpark {
@@ -37,7 +33,6 @@ fn block_on<T>(future: impl Future<Output = T>) -> T {
     }
 }
 
-/// Polls every future, in turn, until all are done. Returns their results in order.
 fn join_all<'a, T>(mut futures: Vec<Pin<Box<dyn Future<Output = T> + 'a>>>) -> Vec<T> {
     let waker = Waker::noop();
     let mut cx = Context::from_waker(waker);
@@ -226,13 +221,11 @@ fn listeners_are_per_surface() {
     assert_eq!(*calls.lock().unwrap(), 1);
 }
 
-/// A backend that logs each step and yields once inside each write, so interleaving shows.
 struct ProbeBackend {
     inner: MemoryBackend,
     log: Arc<Mutex<Vec<String>>>,
 }
 
-/// Yields once, then is ready.
 struct YieldOnce(bool);
 
 impl Future for YieldOnce {
@@ -342,8 +335,6 @@ fn concurrent_first_writes_all_land() {
 
 #[test]
 fn two_handles_same_store_serialize_init() {
-    // Three handles on two surfaces of one backend run their first operations at once. The writes
-    // must not interleave, and a read queued between them sees the write before it, not the one after.
     let (backend, log) = probe_backend();
     let first = SecureStorage::with_backend(backend.clone(), Default::default());
     let second = SecureStorage::with_backend(backend.clone(), Default::default());
@@ -397,7 +388,6 @@ fn error_text_never_contains_the_value() {
     assert!(!rendered.contains(SECRET));
 }
 
-/// A memory store whose calls can be made to fail, as a transient platform error would.
 struct FlakyBackend {
     inner: MemoryBackend,
     failing: std::sync::atomic::AtomicBool,
@@ -570,7 +560,6 @@ fn read_during_write_never_returns_stale_or_null() {
 
 #[test]
 fn backend_load_failure_is_coded_error() {
-    /// Every call fails the way a backend that did not load does.
     struct Unloaded;
     impl Backend for Unloaded {
         fn store_id(&self, _options: &nsh_secure_storage::PlatformOptions) -> String {
@@ -624,7 +613,6 @@ fn backend_load_failure_is_coded_error() {
     assert_eq!(error.code(), "ERR_SECURE_STORAGE_BACKEND");
     assert_eq!(error.key(), Some("k"), "the key is named");
 
-    // A backend that panics inside a call: the caller gets a coded error, and the store still works.
     let backend = Arc::new(ScriptedBackend::default());
     backend
         .panic_writes
@@ -642,22 +630,14 @@ fn reset_on_error_defaults_to_false() {
     assert!(!AndroidOptions::default().reset_on_error);
 }
 
-/// A memory store that fails, panics and resets on demand, to test the rules the core keeps
-/// around a backend.
 #[derive(Default)]
 struct ScriptedBackend {
     inner: MemoryBackend,
-    /// While set, every call fails with this kind.
     fail: Mutex<Option<ErrorKind>>,
-    /// How many of the next writes panic.
     panic_writes: std::sync::atomic::AtomicUsize,
-    /// Calls that reached the backend, not counting resets.
     attempts: std::sync::atomic::AtomicUsize,
-    /// Calls to `reset_store`.
     resets: std::sync::atomic::AtomicUsize,
-    /// A reset fails.
     reset_fails: std::sync::atomic::AtomicBool,
-    /// A reset clears the failure, as a fresh key does.
     reset_heals: std::sync::atomic::AtomicBool,
 }
 
@@ -773,7 +753,6 @@ impl Backend for ScriptedBackend {
     }
 }
 
-/// A store that resets on a permanent key failure, as Android's `reset_on_error` does.
 fn resetting_store(backend: Arc<ScriptedBackend>) -> SecureStorage {
     let mut options = nsh_secure_storage::SecureStorageOptions::default();
     options.platform.android.reset_on_error = true;
@@ -792,7 +771,6 @@ fn reset_on_error_off_never_resets() {
 
 #[test]
 fn reset_on_error_runs_at_most_once() {
-    // The fresh key fails too, so the store is reset once, retried once, and then reports it.
     let backend = Arc::new(ScriptedBackend::default());
     backend.fail_with(ErrorKind::KeyInvalidated);
     let storage = resetting_store(backend.clone());

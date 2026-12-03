@@ -1,6 +1,3 @@
-//! The store's file: one JSON file per store, in `no_backup/nsh-secure-storage/`. Keys are
-//! encoded, so any key name is a safe entry; the values are sealed, so the file holds no plaintext.
-
 use std::{
     collections::BTreeMap,
     fs::{self, File},
@@ -14,15 +11,11 @@ use serde::{Deserialize, Serialize};
 use super::keystore::Sealed;
 use crate::error::{ErrorKind, SecureStorageError};
 
-/// The folder under the no-backup directory that holds every store file.
 const DIR: &str = "nsh-secure-storage";
-/// The file format version. A file of another version is reported as corrupt, never rewritten.
 const VERSION: u32 = 1;
 
-/// The sealed entries of one store, by key.
 pub(crate) type Entries = BTreeMap<String, Sealed>;
 
-/// The file of the store named `namespace`, under the no-backup directory `root`.
 pub(crate) fn path(root: &Path, namespace: &str) -> PathBuf {
     root.join(DIR)
         .join(format!("{}.json", BASE64_URL_SAFE_NO_PAD.encode(namespace)))
@@ -40,8 +33,6 @@ struct WireEntry {
     data: String,
 }
 
-/// The entries in `path`, or none when the file does not exist. A file that does not parse is
-/// `Corrupt`, and it is kept.
 pub(crate) fn load(path: &Path) -> Result<Entries, SecureStorageError> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
@@ -68,8 +59,6 @@ pub(crate) fn load(path: &Path) -> Result<Entries, SecureStorageError> {
         .collect()
 }
 
-/// Writes `entries` to `path` in one step: a temporary file is written, synced and renamed over
-/// the old file, so a failure leaves the old file whole. No entries removes the file.
 pub(crate) fn save(path: &Path, entries: &Entries) -> Result<(), SecureStorageError> {
     if entries.is_empty() {
         return remove(path);
@@ -106,7 +95,6 @@ pub(crate) fn save(path: &Path, entries: &Entries) -> Result<(), SecureStorageEr
     })
 }
 
-/// Removes the file at `path`. A missing file is not an error.
 pub(crate) fn remove(path: &Path) -> Result<(), SecureStorageError> {
     match fs::remove_file(path) {
         Ok(()) => Ok(()),

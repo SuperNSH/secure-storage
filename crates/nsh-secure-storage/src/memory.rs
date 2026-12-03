@@ -1,5 +1,3 @@
-//! The memory backend: a map in the process. Nothing reaches the device.
-
 use std::{
     collections::BTreeMap,
     sync::{Mutex, MutexGuard},
@@ -13,19 +11,16 @@ use crate::{
     options::PlatformOptions,
 };
 
-/// A map of values in memory. It ignores the platform options: one map is one store.
 #[derive(Default)]
 pub struct MemoryBackend {
     entries: Mutex<BTreeMap<String, Zeroizing<String>>>,
 }
 
 impl MemoryBackend {
-    /// An empty map.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// A map that starts with `values`.
     pub fn with_initial_values(values: BTreeMap<String, String>) -> Self {
         let entries = values
             .into_iter()

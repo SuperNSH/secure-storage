@@ -1,6 +1,3 @@
-//! The iOS Keychain backend, on a simulator's real Keychain. `tools/ios-test/run.sh` runs this,
-//! because the binary must carry simulated entitlements.
-
 #![cfg(target_os = "ios")]
 
 use std::future::Future;

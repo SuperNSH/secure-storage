@@ -1,4 +1,3 @@
-/** The codes a secure-storage rejection carries. Apps match on `code`. */
 export type SecureStorageErrorCode =
   | "ERR_SECURE_STORAGE_LOCKED"
   | "ERR_SECURE_STORAGE_NOT_AVAILABLE"
@@ -10,7 +9,6 @@ export type SecureStorageErrorCode =
   | "ERR_SECURE_STORAGE_INVALID_KEY"
   | "ERR_SECURE_STORAGE_BACKEND";
 
-/** Same wording as the Rust crate's messages. None holds a value. */
 const MESSAGES: Record<SecureStorageErrorCode, string> = {
   ERR_SECURE_STORAGE_LOCKED: "The store is locked. Unlock the device and try again.",
   ERR_SECURE_STORAGE_NOT_AVAILABLE:
@@ -28,14 +26,12 @@ const MESSAGES: Record<SecureStorageErrorCode, string> = {
 
 const KNOWN = new Set<string>(Object.keys(MESSAGES));
 
-/** Codes nsh itself raises that pass through unchanged. */
 const PASS_THROUGH = new Set<string>([
   "ERR_ACCESS_DENIED",
   "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM",
   "ETIMEDOUT",
 ]);
 
-/** A rejection of the secure store. `key` names the key, never the value. */
 export class SecureStorageError extends Error {
   readonly code: string;
   readonly key: string | undefined;
@@ -48,16 +44,10 @@ export class SecureStorageError extends Error {
   }
 }
 
-/** The error for a known code, with its standard message. */
 export function storageError(code: SecureStorageErrorCode, key?: string): SecureStorageError {
   return new SecureStorageError(code, MESSAGES[code], key);
 }
 
-/**
- * Turns whatever a backend or the host threw into a coded `SecureStorageError`. A host's
- * rejection carries `ERR_NSH_HOST_ERROR`, and its message starts with the code the handler
- * wrote, as `ERR_SECURE_STORAGE_LOCKED: text`.
- */
 export function asStorageError(error: unknown, key?: string): SecureStorageError {
   if (error instanceof SecureStorageError) return error;
   const raw = (error ?? {}) as { code?: unknown; message?: unknown };
@@ -73,7 +63,6 @@ export function asStorageError(error: unknown, key?: string): SecureStorageError
   return storageError("ERR_SECURE_STORAGE_BACKEND", key);
 }
 
-/** Throws `ERR_SECURE_STORAGE_INVALID_KEY` for a key the stores cannot hold. */
 export function checkKey(key: unknown): asserts key is string {
   if (typeof key !== "string" || key.length === 0 || key.includes("\u0000")) {
     throw storageError(

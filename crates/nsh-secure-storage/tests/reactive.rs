@@ -1,5 +1,3 @@
-//! The reactive read, on `Headless` with a manual clock: bindings, racing reads, and owners.
-
 use std::{
     cell::Cell,
     collections::BTreeMap,
@@ -20,18 +18,13 @@ use nsh_secure_storage::{
 use nsh_testing::Headless;
 use zeroize::Zeroizing;
 
-/// Runs one scenario of [`Harness`].
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Mode {
-    /// Two keys, each with a binding that counts its runs.
     PerKey,
-    /// One key whose first read takes a second on the manual clock.
     SlowRead,
-    /// A child that reads a key, and can be hidden by its parent.
     Owner,
 }
 
-/// The props of [`Harness`]: the scenario's index, as [`Mode`] is `0`, `1` or `2`.
 #[derive(Clone, PartialEq, Props)]
 pub struct HarnessProps {
     pub mode: Prop<u32>,
@@ -52,8 +45,6 @@ static B_RUNS: AtomicUsize = AtomicUsize::new(0);
 static CHILD_RUNS: AtomicUsize = AtomicUsize::new(0);
 static SEEN_A: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// A memory backend whose reads answer after a delay on the engine's clock. The answer is the
-/// value as it was when the read began.
 struct TimedBackend {
     inner: MemoryBackend,
     read_delay: Duration,
@@ -128,12 +119,10 @@ fn store(initial: &[(&str, &str)], read_delay: Duration) -> SecureStorage {
     SecureStorage::with_backend(Arc::new(backend), Default::default())
 }
 
-/// The text of a value, or `none`.
 fn shown(value: Option<Zeroizing<String>>) -> String {
     value.map_or_else(|| "none".to_owned(), |v| v.as_str().to_owned())
 }
 
-/// Keeps a task alive for as long as its owner, since dropping a task cancels it.
 fn keep(tasks: Stored<Vec<Spawned<()>>>, task: Spawned<()>) {
     tasks.with(|held| held.push(task));
 }
@@ -204,7 +193,6 @@ fn owner() -> impl IntoElement {
     let captured: Rc<Cell<Option<SecureValue>>> = Rc::new(Cell::new(None));
     let tasks = stored(Vec::<Spawned<()>>::new());
     let report = captured.clone();
-    // Pressing Check re-runs the report after the hidden child has been disposed.
     let check = signal(0_u32);
     view()
         .child(
@@ -293,7 +281,6 @@ fn a_write_during_a_slow_read_wins() -> Result<(), String> {
     app.press("role:button[Write new]")?;
     app.wait_for("a=new")?;
 
-    // The first read answers after its second on the manual clock, with the value it saw.
     app.run_for(Duration::from_secs(2))?;
     app.run_for(Duration::from_secs(1))?;
 

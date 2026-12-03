@@ -2,7 +2,6 @@ import { host, mount, Text, View } from "nsh";
 import { SecureStorage, SecureStorageError, useSecureValue } from "../../packages/nsh-secure-storage/src";
 import { hostBackend } from "../../packages/nsh-secure-storage/src/host";
 
-/** The embedding app's store. Without an embedding host there is nothing to store in, so it says so. */
 const storage = new SecureStorage({ backend: hostBackend, iOptions: { accountName: "demo-ts" } });
 
 function codeOf(error: unknown): string {

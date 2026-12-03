@@ -1,5 +1,3 @@
-//! The store handle: keys, options, per-store ordering and listeners. Platforms only store.
-
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, HashMap},
@@ -21,17 +19,11 @@ use crate::{
     },
 };
 
-/// A store of secrets, through one backend. A `Copy` handle: make one per store and keep it.
-///
-/// Each handle has its own listeners, so two engines on one store do not share a listener map.
-/// Two handles on one store (the same backend, or the same platform options) run their
-/// operations in order.
 #[derive(Clone, Copy)]
 pub struct SecureStorage {
     surface: &'static Surface,
 }
 
-/// A stop for a listener or a protected-data subscription. Calling [`Subscription::stop`] ends it.
 pub struct Subscription {
     stop: Option<Box<dyn FnOnce()>>,
 }
@@ -43,7 +35,6 @@ impl Subscription {
         }
     }
 
-    /// Ends the subscription. Its listener is not called again.
     pub fn stop(mut self) {
         if let Some(stop) = self.stop.take() {
             stop();
@@ -51,7 +42,6 @@ impl Subscription {
     }
 }
 
-/// What one handle owns: the backend, its defaults, and its listeners.
 struct Surface {
     backend: Arc<dyn Backend>,
     defaults: PlatformOptions,
@@ -59,10 +49,8 @@ struct Surface {
     next_listener: Cell<u64>,
 }
 
-/// What a listener is called with: the key's new value, or `None` when it was removed.
 type ListenerCall = Rc<dyn Fn(Option<&str>)>;
 
-/// A registered listener.
 #[derive(Clone)]
 struct Listener {
     id: u64,
@@ -71,14 +59,10 @@ struct Listener {
 }
 
 impl SecureStorage {
-    /// A store on the platform's own secret store, with `options` as its defaults.
     pub fn new(options: SecureStorageOptions) -> Self {
         Self::with_backend(platform_backend(), options)
     }
 
-    /// A store on `backend`, with `options` as its defaults. Tests and other platforms use this.
-    ///
-    /// Each handle keeps a small allocation for the life of the process, so make one per store.
     pub fn with_backend(backend: Arc<dyn Backend>, options: SecureStorageOptions) -> Self {
         let surface = Box::leak(Box::new(Surface {
             backend,
@@ -89,18 +73,15 @@ impl SecureStorage {
         Self { surface }
     }
 
-    /// An empty store in memory, for tests and for apps that keep nothing on the device.
     pub fn memory() -> Self {
         Self::with_initial_values(BTreeMap::new())
     }
 
-    /// A store in memory that starts with `values`, as upstream's `setMockInitialValues`.
     pub fn with_initial_values(values: BTreeMap<String, String>) -> Self {
         let backend = crate::memory::MemoryBackend::with_initial_values(values);
         Self::with_backend(Arc::new(backend), SecureStorageOptions::default())
     }
 
-    /// Stores `value` under `key`. `None` deletes the key, as upstream does.
     pub async fn write(
         self,
         key: &str,
@@ -126,7 +107,6 @@ impl SecureStorage {
         }
     }
 
-    /// The value under `key`, or `None` when there is none. The value is zeroed when dropped.
     pub async fn read(
         self,
         key: &str,
@@ -141,7 +121,6 @@ impl SecureStorage {
             .map_err(|e| e.with_key(key))
     }
 
-    /// Whether a value is stored under `key`.
     pub async fn contains_key(
         self,
         key: &str,
@@ -156,7 +135,6 @@ impl SecureStorage {
             .map_err(|e| e.with_key(key))
     }
 
-    /// Removes the value under `key`. A key that is not there is not an error.
     pub async fn delete(
         self,
         key: &str,
@@ -167,7 +145,6 @@ impl SecureStorage {
         self.remove(key, &platform).await
     }
 
-    /// Every key and value of the store, in key order.
     pub async fn read_all(
         self,
         options: &ReadAllOptions,
@@ -179,7 +156,6 @@ impl SecureStorage {
             .await
     }
 
-    /// Removes every value of the store. Each listener is told its key is gone.
     pub async fn delete_all(self, options: &DeleteAllOptions) -> Result<(), SecureStorageError> {
         let platform = self.resolve(options);
         let guard = self.lock(&platform).await;
@@ -192,8 +168,6 @@ impl SecureStorage {
         Ok(())
     }
 
-    /// Calls `listener` with the new value of `key`, or `None`, after each write or delete made
-    /// through this handle. The result stops it.
     pub fn register_listener(
         &self,
         key: &str,
@@ -212,28 +186,22 @@ impl SecureStorage {
         })
     }
 
-    /// How many listeners this handle holds now. Apps use it to find a listener that was not ended.
     pub fn listener_count(&self) -> usize {
         self.surface.listeners.borrow().len()
     }
 
-    /// Ends every listener registered for `key`.
     pub fn unregister_all_listeners_for_key(&self, key: &str) {
         self.surface.listeners.borrow_mut().retain(|l| l.key != key);
     }
 
-    /// Ends every listener of this handle.
     pub fn unregister_all_listeners(&self) {
         self.surface.listeners.borrow_mut().clear();
     }
 
-    /// Whether the platform's protected data is readable now. Always `true` off iOS.
     pub fn is_protected_data_available(&self) -> bool {
         self.surface.backend.is_protected_data_available()
     }
 
-    /// Calls `listener` with `true` or `false` when protected data becomes available or not
-    /// (iOS). Off iOS it is never called.
     pub fn on_protected_data_change(&self, listener: impl Fn(bool) + 'static) -> Subscription {
         let stop = self
             .surface
@@ -242,19 +210,16 @@ impl SecureStorage {
         Subscription::new(stop)
     }
 
-    /// The options a call uses: its own, or the store's defaults.
     pub(crate) fn resolve(&self, call: &CallOptions) -> PlatformOptions {
         call.platform
             .clone()
             .unwrap_or_else(|| self.surface.defaults.clone())
     }
 
-    /// The listeners now registered, cloned so a listener may change the set.
     fn listeners_snapshot(&self) -> Vec<Listener> {
         self.surface.listeners.borrow().clone()
     }
 
-    /// Calls the listeners of `key` with `value`.
     fn notify(&self, key: &str, value: Option<&str>) {
         let matching: Vec<Listener> = self
             .listeners_snapshot()
@@ -266,8 +231,6 @@ impl SecureStorage {
         }
     }
 
-    /// Runs a backend call. Only a permanent key failure triggers a reset, and only when the store
-    /// opted in with `reset_on_error`. The retry runs once, after the reset, and never again.
     async fn with_reset<'a, T>(
         &self,
         platform: &'a PlatformOptions,
@@ -292,19 +255,15 @@ impl SecureStorage {
         }
     }
 
-    /// Takes the store's lock for a write or a delete, so it runs after the writes before it.
     async fn lock(&self, platform: &PlatformOptions) -> OwnedMutexGuard<()> {
         let id = self.surface.backend.store_id(platform);
         store_lock(id).lock_owned().await
     }
 
-    /// Waits for the writes queued before this read, then returns. Reads run without the lock, so
-    /// a write may land while a read is in flight; the reactive read drops the older answer.
     async fn wait_for_writes(&self, platform: &PlatformOptions) {
         let _ = self.lock(platform).await;
     }
 
-    /// Removes `key` under the lock, then tells its listeners.
     async fn remove(
         &self,
         key: &str,
@@ -327,8 +286,6 @@ impl std::fmt::Debug for SecureStorage {
     }
 }
 
-/// Polls one backend call, turning a panic inside it into a `Backend` error. The call's future is
-/// dropped there, so the store's lock is released and the store stays usable.
 async fn caught<T>(
     mut call: BackendFuture<'_, Result<T, SecureStorageError>>,
 ) -> Result<T, SecureStorageError> {
@@ -342,7 +299,6 @@ async fn caught<T>(
     .await
 }
 
-/// Rejects keys a platform cannot store: empty ones and ones with a NUL character.
 pub(crate) fn check_key(key: &str) -> Result<(), SecureStorageError> {
     if key.is_empty() || key.contains('\0') {
         return Err(SecureStorageError::new(ErrorKind::InvalidKey));
@@ -350,8 +306,6 @@ pub(crate) fn check_key(key: &str) -> Result<(), SecureStorageError> {
     Ok(())
 }
 
-/// The lock of the store named `id`, shared by every handle on it. Created on first use, and
-/// dropped when no operation holds it.
 fn store_lock(id: String) -> Arc<AsyncMutex<()>> {
     static LOCKS: OnceLock<Mutex<HashMap<String, Weak<AsyncMutex<()>>>>> = OnceLock::new();
     let locks = LOCKS.get_or_init(|| Mutex::new(HashMap::new()));
@@ -367,7 +321,6 @@ fn store_lock(id: String) -> Arc<AsyncMutex<()>> {
     lock
 }
 
-/// The backend of this platform. Platforms without one report `NotAvailable` for every call.
 fn platform_backend() -> Arc<dyn Backend> {
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     {
@@ -383,7 +336,6 @@ fn platform_backend() -> Arc<dyn Backend> {
     }
     #[cfg(target_os = "windows")]
     {
-        // A failed start (no Credential Manager) answers every call with a coded error.
         let backend: Arc<dyn Backend> = match crate::windows::WindowsBackend::system() {
             Ok(backend) => Arc::new(backend),
             Err(_) => Arc::new(crate::unsupported::UnsupportedBackend),

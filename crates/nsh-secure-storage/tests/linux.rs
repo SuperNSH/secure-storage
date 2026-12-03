@@ -1,6 +1,3 @@
-//! The Linux backend against keyring-core's mock store, which runs on every host. The Secret
-//! Service itself is exercised in `linux_secret_service.rs`, inside the Docker image.
-
 use std::{
     any::Any,
     collections::HashMap,
@@ -50,7 +47,6 @@ fn write(storage: SecureStorage, key: &str, value: &str) -> Result<(), SecureSto
     block_on(storage.write(key, Some(value), &WriteOptions::default()))
 }
 
-/// Makes the next call on the item of `key` fail with `error`.
 fn fail_next_call(keys: &Arc<CredentialStore>, account: &str, key: &str, error: KeyringError) {
     let entry = keys
         .build(account, key, None)
@@ -59,8 +55,6 @@ fn fail_next_call(keys: &Arc<CredentialStore>, account: &str, key: &str, error: 
     cred.set_error(error);
 }
 
-/// A store whose writes can be made to vanish. A keyring that accepts a write and keeps the old
-/// bytes looks like this.
 struct DroppingStore {
     inner: Arc<mock::Store>,
     dropping: Arc<AtomicBool>,
@@ -210,7 +204,6 @@ fn linux_locked_keyring_is_coded_error() {
     assert_eq!(error.key(), Some("k"));
 }
 
-/// Each keyring error, and the code it must report. Break the mapping and this fails.
 #[test]
 fn linux_error_mapping_is_coded() {
     type MakeError = fn() -> KeyringError;
@@ -250,7 +243,6 @@ fn linux_error_mapping_is_coded() {
 fn store_names_isolate_data() {
     let keys: Arc<CredentialStore> = mock::Store::new().unwrap();
     let one = storage(&keys, "nsh");
-    // A name that contains the other as a substring: the mock's search matches substrings.
     let two = storage(&keys, "nsh_secure_storage");
     write(one, "token", "one").unwrap();
     assert_eq!(read(two, "token").unwrap(), None);

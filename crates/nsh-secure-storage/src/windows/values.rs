@@ -1,6 +1,3 @@
-//! The values file of one store: one AES-256-GCM record per key, written whole through a
-//! temporary file and a rename. The records hold no key names in clear text.
-
 use std::{
     collections::BTreeMap,
     fs::{self, File},
@@ -23,20 +20,16 @@ use crate::{
     keyring_store::{decode_name, encode_name},
 };
 
-/// The file format. A file of another version is `Corrupt`, never guessed at.
 const FORMAT_VERSION: u32 = 1;
 const NONCE_LEN: usize = 12;
-/// Rename attempts before a file that another program holds open is reported as `Locked`.
 const RENAME_ATTEMPTS: u32 = 5;
 
-/// One value: its nonce and its ciphertext with the 16-byte tag at the end.
 #[derive(Clone)]
 pub(super) struct Record {
     nonce: [u8; NONCE_LEN],
     ciphertext: Vec<u8>,
 }
 
-/// The records of one store, by key name.
 #[derive(Default)]
 pub(super) struct ValuesFile {
     records: BTreeMap<String, Record>,
@@ -45,7 +38,6 @@ pub(super) struct ValuesFile {
 #[derive(Serialize, Deserialize)]
 struct OnDisk {
     version: u32,
-    /// Keyed by the encoded key name.
     records: BTreeMap<String, OnDiskRecord>,
 }
 
@@ -56,7 +48,6 @@ struct OnDiskRecord {
 }
 
 impl ValuesFile {
-    /// The file at `path`, or an empty one when there is none.
     pub(super) fn load(path: &Path) -> Result<Self, SecureStorageError> {
         let bytes = match fs::read(path) {
             Ok(bytes) => bytes,
@@ -83,7 +74,6 @@ impl ValuesFile {
         Ok(Self { records })
     }
 
-    /// Writes the file at `path`, replacing the old one only once the new one is complete.
     pub(super) fn save(&self, path: &Path) -> Result<(), SecureStorageError> {
         let on_disk = OnDisk {
             version: FORMAT_VERSION,
@@ -118,7 +108,6 @@ impl ValuesFile {
         self.records.insert(key.to_owned(), record);
     }
 
-    /// Removes `key`. `true` when there was a record to remove.
     pub(super) fn remove(&mut self, key: &str) -> bool {
         self.records.remove(key).is_some()
     }
@@ -128,7 +117,6 @@ impl ValuesFile {
     }
 }
 
-/// Encrypts `plaintext` under `key`, binding it to `aad`. A new random nonce for each value.
 pub(super) fn seal(
     key: &[u8; 32],
     aad: &[u8],
@@ -148,7 +136,6 @@ pub(super) fn seal(
     Ok(Record { nonce, ciphertext })
 }
 
-/// Decrypts `record` under `key`. A failed tag is `Corrupt`: the value is never returned.
 pub(super) fn open(
     key: &[u8; 32],
     aad: &[u8],
@@ -173,8 +160,6 @@ fn cipher(key: &[u8; 32]) -> Aes256Gcm {
     Aes256Gcm::new(key.into())
 }
 
-/// Writes `bytes` to `path` through a temporary file beside it. A failed write leaves `path` as it
-/// was and removes the temporary file.
 pub(super) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), SecureStorageError> {
     let parent = path
         .parent()
@@ -213,7 +198,6 @@ pub(super) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), SecureStorag
     }
 }
 
-/// Removes the file at `path`. A file that is not there is removed already.
 pub(super) fn remove_file(path: &Path) -> Result<(), SecureStorageError> {
     match fs::remove_file(path) {
         Ok(()) => Ok(()),
@@ -222,8 +206,6 @@ pub(super) fn remove_file(path: &Path) -> Result<(), SecureStorageError> {
     }
 }
 
-/// A file the system holds (`PermissionDenied`, a sharing violation on Windows) is `Locked`:
-/// retry later. Anything else is a backend failure.
 fn io_error(error: &io::Error) -> SecureStorageError {
     let kind = match error.kind() {
         io::ErrorKind::PermissionDenied => ErrorKind::Locked,

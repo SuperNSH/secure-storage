@@ -1,9 +1,4 @@
 #!/bin/sh
-# Builds the Linux test image and runs the Secret Service tests in it. The repository is mounted
-# at /work; the build folder and the crate cache are Docker volumes, so repeat runs are quick.
-#
-# Usage: tools/linux-test/run.sh ['cargo command' ...]
-# With no arguments it runs the Secret Service suite, the locked keyring and the no-service test.
 set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd)

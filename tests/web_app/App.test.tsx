@@ -1,8 +1,5 @@
-// Browser tests of the web backend, run by `nsh test --target web`. Each step is a press on the
-// app's buttons, and each check reads what the app shows. Nothing here reads storage directly.
 import { expect, open, test } from "nsh/test";
 
-/** Opens the app and clears its store, so each test starts with no values. */
 async function fresh() {
   const app = await open("./App.tsx");
   await app.press("role:button[Delete all]");
@@ -10,18 +7,12 @@ async function fresh() {
   return app;
 }
 
-/** The steps' errors while the page is gone: it reloads, then connects again as a new page. */
 const RELOADING = ["no host that takes test steps is connected", "the host left"];
 
 function reloading(error: unknown): boolean {
   return RELOADING.some((message) => String(error).includes(message));
 }
 
-/**
- * Presses Reload and waits for the new page. The press's own wait for the app to settle can meet
- * the page gone, and `waitFor` fails at once without a page, so this looks again until "idle",
- * which only a fresh load shows, is on screen.
- */
 async function reload(app: Awaited<ReturnType<typeof open>>) {
   try {
     await app.press("role:button[Reload]");
@@ -93,7 +84,6 @@ test("a key with a NUL character is refused with its code", async () => {
 });
 
 test("a value written by one page is read by the next load of it", async () => {
-  // Each `open` gets storage of its own, so the other page is a reload of the same one.
   const app = await fresh();
   await app.press("role:button[Write]");
   await app.waitFor("text:written");

@@ -3,15 +3,8 @@ import type { BackendFactory, StorageBackend, StoredEntry } from "./backend";
 import { asStorageError } from "./errors";
 import type { SecureStorageOptions } from "./options";
 
-/**
- * The embedding app's secure store, reached through its `secureStorage.*` host handlers. Use it
- * in a signed TSX package that runs inside a host app, which implements the handlers with the
- * Keychain or AndroidKeyStore (`native/ios/SecureStorageHost.swift`,
- * `native/android/SecureStorageHost.kt`). The app must declare `"host": ["secureStorage.*"]`.
- */
 export const hostBackend: BackendFactory = (options) => new HostBackend(options);
 
-/** The handler names. Each call carries the store's platform options under `options`. */
 const NAMES = {
   read: "secureStorage.read",
   write: "secureStorage.write",

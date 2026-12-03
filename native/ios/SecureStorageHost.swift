@@ -1,14 +1,8 @@
-// The iOS half of `nsh-secure-storage/host`: the `secureStorage.*` handlers of an embedding app,
-// on the Keychain. Writes update an item in place and never delete it first; a failed read or
-// write never removes a value, and nothing is written to disk outside the Keychain.
-
 import Foundation
 import LocalAuthentication
 import Security
 import UIKit
 
-/// A failure the handlers reject with: `code` is an `ERR_SECURE_STORAGE_*` code, `detail` says
-/// what failed. Neither holds a value.
 public struct SecureStorageHostError: Error, LocalizedError {
     public let code: String
     public let detail: String
@@ -16,20 +10,13 @@ public struct SecureStorageHostError: Error, LocalizedError {
     public var errorDescription: String? { "\(code): \(detail)" }
 }
 
-/// The handlers of `nsh-secure-storage/host`. Register each name with `NshAppView.handle`:
-///
-///     for name in SecureStorageHost.names {
-///         app.handle(name) { data in try SecureStorageHost.handle(name, data: data) }
-///     }
 public enum SecureStorageHost {
-    /// Every handler name the TSX backend calls.
     public static let names = [
         "secureStorage.read", "secureStorage.write", "secureStorage.delete",
         "secureStorage.containsKey", "secureStorage.readAll", "secureStorage.deleteAll",
         "secureStorage.protectedDataAvailable",
     ]
 
-    /// Runs the handler `name` with the call's `data`, and returns its JSON answer.
     public static func handle(_ name: String, data: Any?) throws -> Any? {
         let call = data as? [String: Any] ?? [:]
         let options = call["options"] as? [String: Any] ?? [:]
@@ -59,8 +46,6 @@ public enum SecureStorageHost {
         }
     }
 
-    /// Options this host does not build are refused, never ignored: an ignored access control flag
-    /// would store the value with less protection than the caller asked for.
     private static func refuseUnsupported(_ ios: [String: Any]) throws {
         let flags = ios["accessControlFlags"] as? [String] ?? []
         let unsupported = !flags.isEmpty
@@ -88,7 +73,6 @@ public enum SecureStorageHost {
     }
 }
 
-/// One Keychain service, as the store's options name it.
 private struct Store {
     let service: String
     let accessible: CFString
@@ -107,7 +91,6 @@ private struct Store {
         }
     }
 
-    /// The query that finds one item, in every accessibility level and both sync states.
     private func query(_ key: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
@@ -132,7 +115,6 @@ private struct Store {
         return value
     }
 
-    /// Updates the item in place when one exists, and adds it otherwise.
     func write(_ key: String, value: String) throws {
         let data = Data(value.utf8)
         let update: [String: Any] = [kSecValueData as String: data, kSecAttrAccessible as String: accessible]
@@ -175,14 +157,12 @@ private struct Store {
         for entry in try readAll() { try delete(entry.key) }
     }
 
-    /// A context that never shows a prompt: a read needing one fails with `errSecInteractionNotAllowed`.
     private func noPrompt() -> LAContext {
         let context = LAContext()
         context.interactionNotAllowed = true
         return context
     }
 
-    /// Maps a Security status to a code. The status number is kept; no value is.
     private func check(_ status: OSStatus, _ key: String) throws {
         guard status != errSecSuccess else { return }
         let code: String

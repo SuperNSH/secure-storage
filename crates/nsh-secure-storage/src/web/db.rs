@@ -1,7 +1,3 @@
-//! IndexedDB. One database per store, with two object stores: `keys` holds the store's WebCrypto
-//! key under the store's name, and `values` holds one record per key under `[store, key]`, so one
-//! key range covers a store and nothing else.
-
 use std::{
     cell::RefCell,
     future::Future,
@@ -22,10 +18,8 @@ use crate::error::SecureStorageError;
 const KEYS: &str = "keys";
 const VALUES: &str = "values";
 const VERSION: u32 = 1;
-/// The error name a `put`-if-absent gives when the key is already there.
 const CONSTRAINT_ERROR: &str = "ConstraintError";
 
-/// An open connection to one store's database. It closes when dropped.
 pub(super) struct Db(IdbDatabase);
 
 impl Drop for Db {
@@ -35,7 +29,6 @@ impl Drop for Db {
 }
 
 impl Db {
-    /// Opens (and, the first time, creates) the database `name`.
     pub(super) async fn open(name: &str) -> Result<Self, SecureStorageError> {
         let factory = web_sys::window()
             .and_then(|window| window.indexed_db().ok().flatten())
@@ -59,7 +52,6 @@ impl Db {
         Ok(Self(db))
     }
 
-    /// The store's key, or `None` when none was created yet.
     pub(super) async fn get_key(
         &self,
         store: &str,
@@ -78,8 +70,6 @@ impl Db {
             .map_err(|_| backend_error())
     }
 
-    /// Stores `key` as the store's key, unless one is already there. Returns whether this call
-    /// stored it. The check and the store are one IndexedDB request, so two tabs cannot both win.
     pub(super) async fn add_key(
         &self,
         store: &str,
@@ -98,7 +88,6 @@ impl Db {
         }
     }
 
-    /// The record under `key`, or `None` when there is none.
     pub(super) async fn get_entry(
         &self,
         store: &str,
@@ -114,7 +103,6 @@ impl Db {
         Ok(Some(Uint8Array::new(&value).to_vec()))
     }
 
-    /// Replaces the record under `key`.
     pub(super) async fn put_entry(
         &self,
         store: &str,
@@ -130,7 +118,6 @@ impl Db {
         .map(drop)
     }
 
-    /// Removes the record under `key`. A key that is not there is not an error.
     pub(super) async fn delete_entry(
         &self,
         store: &str,
@@ -144,7 +131,6 @@ impl Db {
         .map(drop)
     }
 
-    /// Every record of the store, as `(key, record)`, in key order.
     pub(super) async fn entries(
         &self,
         store: &str,
@@ -157,7 +143,6 @@ impl Db {
         let os = transaction
             .object_store(VALUES)
             .map_err(|_| backend_error())?;
-        // Both requests are queued before either is awaited, so they read one snapshot.
         let names = os
             .get_all_keys_with_key(&range)
             .map_err(|_| backend_error())?;
@@ -178,7 +163,6 @@ impl Db {
         Ok(entries)
     }
 
-    /// Removes every record of the store, and nothing of another store.
     pub(super) async fn delete_entries(&self, store: &str) -> Result<(), SecureStorageError> {
         let range = store_range(store)?;
         self.run(VALUES, IdbTransactionMode::Readwrite, |os| {
@@ -188,7 +172,6 @@ impl Db {
         .map(drop)
     }
 
-    /// Runs one request in a transaction of its own.
     async fn run(
         &self,
         store_name: &str,
@@ -200,7 +183,6 @@ impl Db {
             .map_err(|_| backend_error())
     }
 
-    /// Like `run`, but the error is the browser's error name, for the one caller that acts on it.
     async fn named(
         &self,
         store_name: &str,
@@ -219,7 +201,6 @@ impl Db {
     }
 }
 
-/// Creates the two object stores, if this is the database's first version.
 fn create_stores(request: &IdbRequest) {
     let Ok(result) = request.result() else {
         return;
@@ -235,13 +216,10 @@ fn create_stores(request: &IdbRequest) {
     }
 }
 
-/// The array key of one record: `[store, key]`.
 fn entry_key(store: &str, key: &str) -> JsValue {
     Array::of2(&JsValue::from_str(store), &JsValue::from_str(key)).into()
 }
 
-/// The key range of every record of `store`: `[store]` up to `[store, []]`, which sorts after
-/// every `[store, text]`, and before the next store's keys.
 fn store_range(store: &str) -> Result<JsValue, SecureStorageError> {
     let lower: JsValue = Array::of1(&JsValue::from_str(store)).into();
     let upper: JsValue = Array::of2(&JsValue::from_str(store), &Array::new()).into();
@@ -250,8 +228,6 @@ fn store_range(store: &str) -> Result<JsValue, SecureStorageError> {
         .map_err(|_| backend_error())
 }
 
-/// An IndexedDB request as a future. Its callbacks live exactly as long as the future: they are
-/// removed when it completes or is dropped, so nothing leaks and no callback runs after its drop.
 struct Pending {
     request: IdbRequest,
     shared: Rc<RefCell<Shared>>,
@@ -279,8 +255,6 @@ impl Pending {
             let shared = shared.clone();
             let request = request.clone();
             Closure::<dyn FnMut(Event)>::new(move |event: Event| {
-                // Keeps the transaction alive, so a failed add does not abort the other requests
-                // of its transaction. Every transaction here holds one request, or two reads.
                 event.prevent_default();
                 let name = request
                     .error()

@@ -1,9 +1,3 @@
-//! The AndroidKeyStore, over JNI. This file is the only one that touches the JVM.
-//!
-//! An NSH app has no JVM of its own, so the VM is found once, through `libnativehelper`, which the
-//! Android runtime loads for every app. Each call attaches its thread. A Java exception that is
-//! left pending becomes a [`VaultError`], by the class of the exception.
-
 use std::{ffi::c_void, path::PathBuf, sync::OnceLock};
 
 use jni::{
@@ -15,35 +9,25 @@ use zeroize::Zeroizing;
 
 use super::keystore::{Keystore, Policy, Sealed, VaultError};
 
-/// `JNI_GetCreatedJavaVMs`, found by name in `libnativehelper`.
 type GetCreatedVms = unsafe extern "C" fn(*mut *mut jni::sys::JavaVM, jsize, *mut jsize) -> jint;
 
-/// `KeyProperties.PURPOSE_ENCRYPT | PURPOSE_DECRYPT`.
 const PURPOSES: jint = 3;
-/// `Cipher.ENCRYPT_MODE` and `Cipher.DECRYPT_MODE`.
 const ENCRYPT_MODE: jint = 1;
 const DECRYPT_MODE: jint = 2;
-/// `KeyProperties.AUTH_DEVICE_CREDENTIAL` and `AUTH_BIOMETRIC_STRONG` (API 30).
 const AUTH_DEVICE_CREDENTIAL: jint = 1;
 const AUTH_BIOMETRIC_STRONG: jint = 2;
-/// `BiometricManager.Authenticators.BIOMETRIC_STRONG` and `DEVICE_CREDENTIAL`, for the prompt.
 const AUTH_STRONG_MASK: jint = 0x000F;
 const AUTH_CREDENTIAL_MASK: jint = 0x8000;
-/// How long a key stays unlocked after a check. The store prompts before every call of a
-/// per-operation key, so its window only has to outlast one call.
 const UNLOCK_SECONDS: jint = 30;
 const PER_OPERATION_SECONDS: jint = 5;
-/// The compiled `BiometricGate` (`native/android/build-dex.sh`), loaded at run time.
 static GATE_DEX: &[u8] = include_bytes!("../../android/classes.dex");
 
 impl From<jni::errors::Error> for VaultError {
-    /// A failure to call at all, with no Java exception to classify, is a plain failure.
     fn from(_: jni::errors::Error) -> Self {
         Self::Failed
     }
 }
 
-/// Maps a failed JNI call to the error of the Java exception it left pending, if any.
 fn pending(env: &mut Env<'_>) -> VaultError {
     let Some(throwable) = env.exception_occurred() else {
         return VaultError::Failed;
@@ -78,7 +62,6 @@ fn pending(env: &mut Env<'_>) -> VaultError {
     VaultError::Failed
 }
 
-/// Returns the value of a JNI call, or the error of the exception it left pending.
 macro_rules! jtry {
     ($env:expr, $call:expr) => {
         match $call {
@@ -88,7 +71,6 @@ macro_rules! jtry {
     };
 }
 
-/// The JavaVM of this process, found once and kept.
 fn vm() -> Result<JavaVM, VaultError> {
     static RAW: OnceLock<usize> = OnceLock::new();
     if let Some(raw) = RAW.get() {
@@ -103,7 +85,6 @@ fn vm() -> Result<JavaVM, VaultError> {
 
 fn find_vm() -> Result<*mut jni::sys::JavaVM, VaultError> {
     // SAFETY: `dlopen` and `dlsym` take valid C strings. The symbol is called with the signature
-    // `JNI_GetCreatedJavaVMs` has in the JNI specification.
     unsafe {
         let library = libc::dlopen(c"libnativehelper.so".as_ptr(), libc::RTLD_NOW);
         if library.is_null() {
@@ -123,12 +104,10 @@ fn find_vm() -> Result<*mut jni::sys::JavaVM, VaultError> {
     }
 }
 
-/// Runs `body` on this thread, attached to the VM.
 fn attached<T>(body: impl FnOnce(&mut Env<'_>) -> Result<T, VaultError>) -> Result<T, VaultError> {
     vm()?.attach_current_thread(|env| body(env))
 }
 
-/// The AndroidKeyStore, loaded.
 fn keystore<'local>(env: &mut Env<'local>) -> Result<JObject<'local>, VaultError> {
     let provider = string(env, "AndroidKeyStore")?;
     let store = jtry!(
@@ -154,7 +133,6 @@ fn keystore<'local>(env: &mut Env<'local>) -> Result<JObject<'local>, VaultError
     Ok(store)
 }
 
-/// The store's key, or `None` when the keystore has none.
 fn find_key<'local>(
     env: &mut Env<'local>,
     store: &JObject<'_>,
@@ -174,12 +152,10 @@ fn find_key<'local>(
     Ok(if key.is_null() { None } else { Some(key) })
 }
 
-/// Makes a Java `String` of `text`.
 fn string<'local>(env: &mut Env<'local>, text: &str) -> Result<JObject<'local>, VaultError> {
     Ok(jtry!(env, env.new_string(text)).into())
 }
 
-/// A Java `String[]` holding `items`.
 fn string_array<'local>(
     env: &mut Env<'local>,
     items: &[&str],
@@ -196,7 +172,6 @@ fn string_array<'local>(
     Ok(array)
 }
 
-/// The API level of the device (`Build.VERSION.SDK_INT`).
 fn api_level(env: &mut Env<'_>) -> Result<jint, VaultError> {
     let level = jtry!(
         env,
@@ -209,7 +184,6 @@ fn api_level(env: &mut Env<'_>) -> Result<jint, VaultError> {
     Ok(jtry!(env, level.i()))
 }
 
-/// Copies a Java `byte[]` out, then clears the Java copy.
 fn take_bytes(env: &mut Env<'_>, object: JObject<'_>) -> Result<Zeroizing<Vec<u8>>, VaultError> {
     let array = jtry!(env, env.cast_local::<JByteArray>(object));
     let bytes = jtry!(env, env.convert_byte_array(&array));
@@ -225,7 +199,6 @@ fn take_bytes(env: &mut Env<'_>, object: JObject<'_>) -> Result<Zeroizing<Vec<u8
     Ok(Zeroizing::new(bytes))
 }
 
-/// The running app's `Application`.
 fn application<'local>(env: &mut Env<'local>) -> Result<JObject<'local>, VaultError> {
     let application = jtry!(
         env,
@@ -243,8 +216,6 @@ fn application<'local>(env: &mut Env<'local>) -> Result<JObject<'local>, VaultEr
     Ok(application)
 }
 
-/// A new `BiometricGate`, from the embedded dex. JNI cannot subclass the prompt's abstract
-/// callback, so that class is Java, loaded here by an in-memory class loader.
 fn gate<'local>(env: &mut Env<'local>) -> Result<JObject<'local>, VaultError> {
     let bytes = jtry!(env, env.byte_array_from_slice(GATE_DEX));
     let buffer = jtry!(
@@ -298,7 +269,6 @@ fn gate<'local>(env: &mut Env<'local>) -> Result<JObject<'local>, VaultError> {
     Ok(jtry!(env, instance.l()))
 }
 
-/// The outcome codes of `BiometricGate`, as a [`VaultError`].
 fn gate_outcome(code: jint) -> Result<(), VaultError> {
     match code {
         0 => Ok(()),
@@ -309,7 +279,6 @@ fn gate_outcome(code: jint) -> Result<(), VaultError> {
     }
 }
 
-/// The Keystore, through JNI.
 pub(crate) struct Jni;
 
 impl Keystore for Jni {

@@ -1,6 +1,3 @@
-//! The backend of a platform that has none yet. Every call reports `NotAvailable`, so nothing
-//! is stored in the clear by accident.
-
 use std::collections::BTreeMap;
 
 use zeroize::Zeroizing;
@@ -11,7 +8,6 @@ use crate::{
     options::PlatformOptions,
 };
 
-/// A backend that refuses every call.
 pub struct UnsupportedBackend;
 
 fn refuse<'a, T: 'a>() -> BackendFuture<'a, Result<T, SecureStorageError>> {

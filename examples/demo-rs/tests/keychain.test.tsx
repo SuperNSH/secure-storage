@@ -1,10 +1,5 @@
 import { open, test } from "nsh/test";
 
-/**
- * A throwaway file keychain, made before the run and never the login keychain:
- *   security create-keychain -p "" .nsh/throwaway.keychain-db
- * The path is relative, so run the test from this directory.
- */
 const KEYCHAIN = "/Users/hmziq/fo/nsh-secure-storage/examples/demo-rs/.nsh/throwaway.keychain-db";
 
 test("the Rust store saves, loads and removes a value in a file keychain", async () => {

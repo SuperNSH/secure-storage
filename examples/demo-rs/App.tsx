@@ -2,7 +2,6 @@ import { host, mount, signal, Text, View } from "nsh";
 import { SecureStorage, SecureStorageError, useSecureValue } from "../../packages/nsh-secure-storage/src";
 import { rustBackend } from "../../packages/nsh-secure-storage/src/rust";
 
-/** A file keychain when the host names one (tests and development); the app's keychain otherwise. */
 const keychainPath = typeof host.params?.keychainPath === "string" ? host.params.keychainPath : undefined;
 
 const storage = new SecureStorage({

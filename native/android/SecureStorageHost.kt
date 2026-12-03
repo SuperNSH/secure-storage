@@ -1,8 +1,3 @@
-// The Android half of `nsh-secure-storage/host`: the `secureStorage.*` handlers of an embedding
-// app. Values are AES-GCM ciphertext under an AndroidKeyStore key, kept in a file in the app's
-// no_backup folder, so Auto Backup and device transfer leave them out. A failed read never
-// removes a value; only a failed tag or an invalidated key may, and only with resetOnError.
-
 package dev.nsh.securestorage
 
 import android.content.Context
@@ -20,24 +15,12 @@ import javax.crypto.spec.GCMParameterSpec
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** A failure the handlers reject with: [code] is an `ERR_SECURE_STORAGE_*` code, [detail] says what failed. */
 class SecureStorageHostException(val code: String, val detail: String) : Exception("$code: $detail")
 
-/**
- * The handlers of `nsh-secure-storage/host`. Register each name on the embedding app's view:
- *
- *     for (name in SecureStorageHost.NAMES) {
- *         nsh.handle(name) { data, reply -> reply.resolve(host.handle(name, data)) }
- *     }
- *
- * Call [handle] on the thread the handler runs on, and answer with its result or reject with
- * the message of the exception.
- */
 class SecureStorageHost(context: Context) {
     private val directory = File(context.noBackupFilesDir, "nsh-secure-storage").apply { mkdirs() }
     private val keyAlias = "nsh-secure-storage-host"
 
-    /** Runs the handler [name] with the call's [data], and returns its JSON answer. */
     fun handle(name: String, data: Any?): Any? {
         val call = data as? Map<*, *> ?: emptyMap<String, Any>()
         val options = (call["options"] as? Map<*, *>)?.get("android") as? Map<*, *>
@@ -101,7 +84,6 @@ class SecureStorageHost(context: Context) {
         save(all)
     }
 
-    /** The file holds `{key: {iv, ciphertext}}`. It is replaced whole, through a temporary file. */
     private fun load(): JSONObject {
         val file = File(directory, FILE)
         if (!file.exists()) return JSONObject()
@@ -116,7 +98,6 @@ class SecureStorageHost(context: Context) {
         }
     }
 
-    /** The AndroidKeyStore key, made once and never exported. */
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(keyAlias, null) as? SecretKey)?.let { return it }
@@ -132,7 +113,6 @@ class SecureStorageHost(context: Context) {
     }
 
     companion object {
-        /** The handler names the TSX backend calls. */
         val NAMES = listOf(
             "secureStorage.read", "secureStorage.write", "secureStorage.delete",
             "secureStorage.containsKey", "secureStorage.readAll", "secureStorage.deleteAll",

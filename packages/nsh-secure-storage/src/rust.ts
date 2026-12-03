@@ -3,11 +3,6 @@ import type { BackendFactory, StorageBackend, StoredEntry } from "./backend";
 import { asStorageError, storageError } from "./errors";
 import type { SecureStorageOptions } from "./options";
 
-/**
- * The Rust crate's store (`nsh-secure-storage/native`), for an app that lists the crate under
- * `"rust"` in `nsh.json`. Importing this module without the crate listed fails the bundle, so
- * import it only from such an app. The Apple options apply on iOS and macOS.
- */
 export const rustBackend: BackendFactory = (options) => new RustBackend(options);
 
 function storeOptions(options: SecureStorageOptions): StoreOptions {
@@ -67,7 +62,6 @@ class RustBackend implements StorageBackend {
   }
 
   onProtectedDataChange(): () => void {
-    // The crate exposes the current state, not a change event.
     throw storageError("ERR_SECURE_STORAGE_NOT_AVAILABLE");
   }
 

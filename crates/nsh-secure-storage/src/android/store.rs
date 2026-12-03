@@ -1,7 +1,3 @@
-//! The store's operations over a [`Keystore`]. A transient failure never changes the key or the
-//! file. The core owns the reset rule: this file reports a permanent failure as `KeyInvalidated`,
-//! and [`reset`] removes the store when the core asks for it.
-
 use std::{collections::BTreeMap, path::PathBuf};
 
 use zeroize::Zeroizing;
@@ -12,8 +8,6 @@ use super::{
 };
 use crate::error::{ErrorKind, SecureStorageError};
 
-/// The additional data every entry is sealed with: its store and its key, length-prefixed. An
-/// entry moved to another key or another store fails its tag.
 fn aad(namespace: &str, key: &str) -> Vec<u8> {
     let mut out = Vec::with_capacity(8 + namespace.len() + key.len());
     out.extend_from_slice(&(namespace.len() as u32).to_be_bytes());
@@ -28,7 +22,6 @@ fn file_of(keystore: &dyn Keystore, policy: &Policy) -> Result<PathBuf, SecureSt
     Ok(file::path(&root, policy.namespace()))
 }
 
-/// Whether the key exists. A failed lookup is an error, never "absent", so it cannot lead to a new key.
 fn key_exists(
     keystore: &dyn Keystore,
     policy: &Policy,
@@ -39,7 +32,6 @@ fn key_exists(
         .map_err(|error| error.error().with_key(key))
 }
 
-/// Makes the store's key. Called only when none exists.
 fn create_key(
     keystore: &dyn Keystore,
     policy: &Policy,
@@ -50,9 +42,6 @@ fn create_key(
         .map_err(|error| error.error().with_key(key))
 }
 
-/// Runs `op` on a key that may need user authentication. A per-operation key prompts before every
-/// call. Any other key prompts only when the call finds it locked, and then tries once more, so a
-/// second `Locked` is reported and never loops.
 fn authenticated<T>(
     keystore: &dyn Keystore,
     policy: &Policy,
@@ -74,8 +63,6 @@ fn authenticated<T>(
     }
 }
 
-/// Opens one sealed entry. Data whose key is gone is reported as `KeyMissing` and kept: a key
-/// that cannot be found is not a permanent signal, so the core never resets for it.
 fn open_entry(
     keystore: &dyn Keystore,
     policy: &Policy,
@@ -98,7 +85,6 @@ fn open_entry(
     Ok(Zeroizing::new(text.to_owned()))
 }
 
-/// Writes `value` under `key`. A new key is made only when the store has no key and no data.
 pub(crate) fn write(
     keystore: &dyn Keystore,
     policy: &Policy,
@@ -122,7 +108,6 @@ pub(crate) fn write(
     file::save(&path, &entries).map_err(|error| error.with_key(key))
 }
 
-/// The value under `key`, or `None` when the store has no entry for it.
 pub(crate) fn read(
     keystore: &dyn Keystore,
     policy: &Policy,
@@ -136,7 +121,6 @@ pub(crate) fn read(
     }
 }
 
-/// Whether the store has an entry for `key`. It does not open the entry, so it never prompts.
 pub(crate) fn contains_key(
     keystore: &dyn Keystore,
     policy: &Policy,
@@ -147,7 +131,6 @@ pub(crate) fn contains_key(
     Ok(entries.contains_key(key))
 }
 
-/// Removes the entry for `key`. A key that is not there is not an error.
 pub(crate) fn delete(
     keystore: &dyn Keystore,
     policy: &Policy,
@@ -166,14 +149,12 @@ pub(crate) fn delete(
     Ok(())
 }
 
-/// Every entry of the store, in key order.
 pub(crate) fn read_all(
     keystore: &dyn Keystore,
     policy: &Policy,
 ) -> Result<BTreeMap<String, Zeroizing<String>>, SecureStorageError> {
     let path = file_of(keystore, policy)?;
     let entries = file::load(&path)?;
-    // One prompt covers the whole call: the unlock it gives outlasts the entries' opens.
     if policy.per_operation && !entries.is_empty() {
         keystore.authenticate(policy).map_err(VaultError::error)?;
     }
@@ -185,8 +166,6 @@ pub(crate) fn read_all(
     Ok(all)
 }
 
-/// Removes the store's file, then its key, and nothing of any other store. The next write makes a
-/// fresh key. Used by `delete_all`, and by the backend's `reset_store` when the core asks.
 pub(crate) fn reset(keystore: &dyn Keystore, policy: &Policy) -> Result<(), SecureStorageError> {
     let path = file_of(keystore, policy)?;
     file::remove(&path)?;

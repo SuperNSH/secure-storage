@@ -1,6 +1,3 @@
-//! The Windows backend. Credential Manager holds one AES-256 key per store, since its values are
-//! size-limited. The values sit in one AES-256-GCM file per store under `%LOCALAPPDATA%`.
-
 mod values;
 
 use std::{
@@ -21,25 +18,18 @@ use crate::{
 };
 use values::{ValuesFile, open, remove_file, seal};
 
-/// The Credential Manager target of a key is this prefix, then the store, a `/`, and the app.
 #[cfg(windows)]
 const TARGET_PREFIX: &str = "nsh-secure-storage/";
 const KEY_LEN: usize = 32;
-/// The longest encoded name a Credential Manager target or a file name can carry in full.
 const MAX_ENCODED_NAME: usize = 200;
 
-/// The backend for Windows. Its key entries live in `store`, and its values under `root`.
 pub struct WindowsBackend {
     store: Arc<CredentialStore>,
-    /// `None` when `%LOCALAPPDATA%` is not set: every call then reports `NotAvailable`.
     root: Option<PathBuf>,
-    /// The Credential Manager persistence of a new key. `Local` keeps it on this machine.
     persistence: Option<&'static str>,
 }
 
 impl WindowsBackend {
-    /// A backend whose keys live in `store` and whose values live under `root`. Each app's
-    /// values sit in their own folder under `root`. Apps and tests use this to supply a store.
     pub fn new(store: Arc<CredentialStore>, root: PathBuf) -> Self {
         Self {
             store,
@@ -48,7 +38,6 @@ impl WindowsBackend {
         }
     }
 
-    /// The backend on this user's Credential Manager, with values under `%LOCALAPPDATA%`.
     #[cfg(windows)]
     pub fn system() -> Result<Self, SecureStorageError> {
         let config = HashMap::from([
@@ -69,7 +58,6 @@ impl WindowsBackend {
         })
     }
 
-    /// Names one store: its app and its store name, and where its values go.
     fn context(&self, options: &PlatformOptions) -> Result<Context, SecureStorageError> {
         let app = options
             .windows
@@ -102,23 +90,18 @@ impl WindowsBackend {
     }
 }
 
-/// What one call addresses. Owned, so the blocking work can run with it.
 #[derive(Clone)]
 struct Context {
     store: Arc<CredentialStore>,
     persistence: Option<&'static str>,
-    /// The Credential Manager service: the encoded app identity.
     service: String,
-    /// The Credential Manager user: the encoded store name.
     user: String,
     app: String,
     account: String,
-    /// The values file of this store.
     file: PathBuf,
 }
 
 impl Context {
-    /// The Credential Manager entry of this store's key. Building it does not touch the store.
     fn entry(&self) -> Result<Entry, SecureStorageError> {
         let modifiers = self
             .persistence
@@ -128,9 +111,6 @@ impl Context {
             .map_err(map_error)
     }
 
-    /// This store's AES key. With `create`, a missing key is made; without, it is `None`.
-    ///
-    /// A failed lookup is an error and never a new key: a new key cannot read the old values.
     fn key(&self, create: bool) -> Result<Option<Zeroizing<[u8; KEY_LEN]>>, SecureStorageError> {
         let entry = self.entry()?;
         match entry.get_secret() {
@@ -152,14 +132,11 @@ impl Context {
         }
     }
 
-    /// The key of an existing record. Its absence means the values cannot be read.
     fn existing_key(&self) -> Result<Zeroizing<[u8; KEY_LEN]>, SecureStorageError> {
         self.key(false)?
             .ok_or_else(|| SecureStorageError::new(ErrorKind::KeyInvalidated))
     }
 
-    /// The data bound to a record: the app, the store and the key name, so a record cannot be
-    /// moved to another key, store or app and still open.
     fn associated_data(&self, key: &str) -> Vec<u8> {
         let mut aad = Vec::new();
         for part in [self.app.as_bytes(), self.account.as_bytes(), key.as_bytes()] {
@@ -172,7 +149,6 @@ impl Context {
 
 fn write(context: &Context, key: &str, value: &str) -> Result<(), SecureStorageError> {
     let mut file = ValuesFile::load(&context.file)?;
-    // A new key is made only for an empty file: records under a lost key cannot be opened.
     let secret = if file.is_empty() {
         context.key(true)?.ok_or_else(not_available)?
     } else {
@@ -217,7 +193,6 @@ fn delete_all(context: &Context) -> Result<(), SecureStorageError> {
     remove_file(&context.file)
 }
 
-/// Runs blocking Credential Manager and file work off the engine thread.
 async fn run<R: Send + 'static>(
     work: impl FnOnce() -> R + Send + 'static,
 ) -> Result<R, SecureStorageError> {
@@ -319,7 +294,6 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// The app identity NSH gives this process: its AppUserModelID, set from `nsh.json`'s `id`.
 #[cfg(windows)]
 fn process_app_id() -> Option<String> {
     use std::ffi::c_void;
@@ -343,7 +317,6 @@ fn process_app_id() -> Option<String> {
     Some(id).filter(|id| !id.is_empty())
 }
 
-/// Only Windows has an AppUserModelID; elsewhere the app must set `windows.app_id`.
 #[cfg(not(windows))]
 fn process_app_id() -> Option<String> {
     None

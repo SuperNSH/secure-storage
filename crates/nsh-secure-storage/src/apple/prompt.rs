@@ -1,16 +1,9 @@
-//! Keeps Keychain calls from showing a system dialog. `AuthenticationUi::Fail` and `Skip` need
-//! it: on a file keychain the system ignores `kSecUseAuthenticationUI` and still asks, so the
-//! interaction setting is turned off for the length of the call instead.
-
 use std::sync::Mutex;
 
 use security_framework::os::macos::keychain::SecKeychain;
 
-/// While at least one guard lives, interaction is off. The state saved before the first guard is
-/// restored when the last one drops.
 static GUARDS: Mutex<(usize, bool)> = Mutex::new((0, false));
 
-/// Turns keychain interaction off until dropped. macOS only; on iOS the flag is honored natively.
 pub(crate) struct NoPrompt;
 
 impl NoPrompt {
@@ -54,8 +47,6 @@ mod tests {
 
     use super::NoPrompt;
 
-    /// Overlapping guards on several threads: while any guard lives interaction is off, and once
-    /// they all drop the setting is the one saved before the first.
     #[test]
     fn concurrent_no_prompt_guards_restore_interaction() {
         let before = SecKeychain::user_interaction_allowed().expect("the state is readable");

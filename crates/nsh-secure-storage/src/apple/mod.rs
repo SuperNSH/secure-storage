@@ -1,8 +1,3 @@
-//! The Apple backend: the Keychain, on iOS and macOS.
-//!
-//! Each call runs on a blocking thread through `nsh_core::blocking`. The items are generic
-//! passwords filed under the account name as their service.
-
 mod ops;
 #[cfg(target_os = "macos")]
 mod prompt;
@@ -24,10 +19,8 @@ use crate::{
 };
 use ops::Spec;
 
-/// The Keychain as a backend. It keeps no state: each call names its store in its options.
 pub(crate) struct AppleBackend;
 
-/// Runs blocking Keychain work off the engine thread. A panic on that thread is a backend failure.
 async fn run<R: Send + 'static>(
     work: impl FnOnce() -> R + Send + 'static,
 ) -> Result<R, SecureStorageError> {
@@ -133,7 +126,6 @@ impl Backend for AppleBackend {
 
 #[cfg(test)]
 mod tests {
-    /// Every Keychain call goes through `run`, so its work must leave the engine's thread.
     #[test]
     fn backend_calls_run_off_engine_thread() {
         let engine_thread = std::thread::current().id();

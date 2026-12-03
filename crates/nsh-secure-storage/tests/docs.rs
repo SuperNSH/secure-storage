@@ -1,5 +1,3 @@
-//! The docs name every platform and what it survives.
-
 use std::path::Path;
 
 #[test]

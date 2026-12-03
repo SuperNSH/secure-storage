@@ -1,6 +1,3 @@
-//! The Keychain operations. A call's [`Spec`] is plain owned data, so it moves to a blocking
-//! thread; Core Foundation objects are made and released on that thread.
-
 use std::{collections::BTreeMap, path::PathBuf, ptr};
 
 #[cfg(target_os = "macos")]
@@ -50,7 +47,6 @@ use crate::{
     options::{AccessControlFlag, AuthenticationUi, KeychainAccessibility, PlatformOptions},
 };
 
-/// Reads one of Security's constants. They are valid for the whole process once the framework loads.
 macro_rules! sec {
     ($constant:ident) => {
         // SAFETY: Security's constants are initialized by the framework before this code runs.
@@ -58,19 +54,13 @@ macro_rules! sec {
     };
 }
 
-/// The Keychain dictionary type every query and attribute set uses.
 type Dict = CFMutableDictionary<CFString, CFType>;
 
-/// What one call addresses: a service of the Keychain, and how to reach it. Owned data only.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Spec {
-    /// The service every item is filed under (`sec!(kSecAttrService)`).
     service: String,
-    /// The access group items are shared through.
     group: Option<String>,
-    /// A keychain file to use instead of the default one (macOS, file keychain only).
     keychain_file: Option<PathBuf>,
-    /// Whether the data protection keychain is used. It alone takes iCloud sync in every case.
     data_protection: bool,
     synchronizable: bool,
     accessibility: KeychainAccessibility,
@@ -86,7 +76,6 @@ pub(crate) struct Spec {
 }
 
 impl Spec {
-    /// The spec of the platform's options. Options this backend does not build yet are refused.
     pub(crate) fn from_options(options: &PlatformOptions) -> Result<Self, SecureStorageError> {
         #[cfg(target_os = "ios")]
         let (apple, keychain_file, data_protection) = (&options.ios.apple, None, true);
@@ -103,7 +92,6 @@ impl Spec {
         if apple.use_secure_enclave {
             return Err(SecureStorageError::new(ErrorKind::NotAvailable));
         }
-        // The file keychain refuses access control (`errSecParam`), so it is refused here by name.
         if keychain_file.is_some() && !apple.access_control_flags.is_empty() {
             return Err(SecureStorageError::new(ErrorKind::NotAvailable));
         }
@@ -126,8 +114,6 @@ impl Spec {
         })
     }
 
-    /// Names the store: the items a service holds. Accessibility and flags do not name it, since
-    /// reads find an item at any accessibility level.
     pub(crate) fn identity(&self) -> String {
         format!(
             "apple|{}|{:?}|{:?}|{}",
@@ -135,19 +121,16 @@ impl Spec {
         )
     }
 
-    /// Whether searches match both synchronizable and local items. The file keychain takes no such attribute.
     fn matches_any_sync(&self) -> bool {
         self.data_protection
     }
 }
 
-/// The guard that keeps a call from showing a dialog. Only macOS has one to hold.
 #[cfg(target_os = "macos")]
 type NoPromptGuard = super::prompt::NoPrompt;
 #[cfg(not(target_os = "macos"))]
 type NoPromptGuard = ();
 
-/// Holds the no-prompt guard for a call whose spec asks for no authentication prompt.
 fn no_prompt_guard(spec: &Spec) -> Option<NoPromptGuard> {
     #[cfg(target_os = "macos")]
     {
@@ -165,8 +148,6 @@ fn no_prompt_guard(spec: &Spec) -> Option<NoPromptGuard> {
     }
 }
 
-/// Writes `value` under `key`. Updates an item in place when there is one, and adds it otherwise.
-/// A failed update never removes the item.
 pub(crate) fn write(spec: &Spec, key: &str, value: &str) -> Result<(), SecureStorageError> {
     let _no_prompt = no_prompt_guard(spec);
     let keychain = open_keychain(spec)?;
@@ -201,7 +182,6 @@ pub(crate) fn write(spec: &Spec, key: &str, value: &str) -> Result<(), SecureSto
     }
 }
 
-/// The value under `key`, or `None` when there is none. A value that is not UTF-8 is `Corrupt`.
 pub(crate) fn read(
     spec: &Spec,
     key: &str,
@@ -230,7 +210,6 @@ pub(crate) fn read(
     decode(data.bytes(), key).map(Some)
 }
 
-/// Whether an item exists under `key`. It reads no data, so no value is fetched.
 pub(crate) fn contains_key(spec: &Spec, key: &str) -> Result<bool, SecureStorageError> {
     let _no_prompt = no_prompt_guard(spec);
     let keychain = open_keychain(spec)?;
@@ -248,7 +227,6 @@ pub(crate) fn contains_key(spec: &Spec, key: &str) -> Result<bool, SecureStorage
     }
 }
 
-/// Removes the item under `key`. Nothing happens when there is none.
 pub(crate) fn delete(spec: &Spec, key: &str) -> Result<(), SecureStorageError> {
     let _no_prompt = no_prompt_guard(spec);
     let keychain = open_keychain(spec)?;
@@ -260,7 +238,6 @@ pub(crate) fn delete(spec: &Spec, key: &str) -> Result<(), SecureStorageError> {
     }
 }
 
-/// The account names of the service's items, at most `result_limit` of them.
 fn list_accounts(spec: &Spec) -> Result<Vec<String>, SecureStorageError> {
     let _no_prompt = no_prompt_guard(spec);
     let keychain = open_keychain(spec)?;
@@ -309,9 +286,6 @@ fn list_accounts(spec: &Spec) -> Result<Vec<String>, SecureStorageError> {
     Ok(accounts)
 }
 
-/// Every item of the service, in key order, at most `result_limit` of them. The accounts are
-/// listed first, then each value is read on its own: one query cannot return attributes, data
-/// and every match together on a file keychain (`errSecParam`).
 pub(crate) fn read_all(
     spec: &Spec,
 ) -> Result<BTreeMap<String, Zeroizing<String>>, SecureStorageError> {
@@ -326,8 +300,6 @@ pub(crate) fn read_all(
     Ok(all)
 }
 
-/// Removes every item of the service, and nothing of any other service. Each account is deleted
-/// on its own: one `SecItemDelete` with no account removed only the first match on a file keychain.
 pub(crate) fn delete_all(spec: &Spec) -> Result<(), SecureStorageError> {
     let _no_prompt = no_prompt_guard(spec);
     for account in list_accounts(spec)? {
@@ -336,21 +308,18 @@ pub(crate) fn delete_all(spec: &Spec) -> Result<(), SecureStorageError> {
     Ok(())
 }
 
-/// How an attribute set is used: `Add` writes every attribute, `Update` only those that may change.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Add,
     Update,
 }
 
-/// What a dictionary is for: a search names its keychain in the search list, an add in `kSecUseKeychain`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Purpose {
     Search,
     Add,
 }
 
-/// The query that finds every item of the service (or the attributes of an add), in `keychain` when given.
 fn scope(spec: &Spec, keychain: Option<&SecKeychainHandle>, purpose: Purpose) -> Dict {
     let mut dict = Dict::new();
     put(
@@ -396,7 +365,6 @@ fn scope(spec: &Spec, keychain: Option<&SecKeychainHandle>, purpose: Purpose) ->
     dict
 }
 
-/// The query for one item: the scope, its account, and the authentication behavior.
 fn search_query(spec: &Spec, keychain: Option<&SecKeychainHandle>, key: &str) -> Dict {
     let mut dict = scope(spec, keychain, Purpose::Search);
     put_str(&mut dict, sec!(kSecAttrAccount), key);
@@ -404,7 +372,6 @@ fn search_query(spec: &Spec, keychain: Option<&SecKeychainHandle>, key: &str) ->
     dict
 }
 
-/// Adds the prompt and authentication behavior a query asks for.
 fn apply_authentication(spec: &Spec, dict: &mut Dict) {
     if let Some(ui) = spec.auth_ui {
         let value = match ui {
@@ -419,7 +386,6 @@ fn apply_authentication(spec: &Spec, dict: &mut Dict) {
     }
 }
 
-/// Adds the item's attributes. An access-control constraint replaces the accessibility attribute.
 fn put_attributes(spec: &Spec, dict: &mut Dict, mode: Mode) -> Result<(), SecureStorageError> {
     if let Some(label) = &spec.label {
         put_str(dict, sec!(kSecAttrLabel), label);
@@ -452,7 +418,6 @@ fn put_attributes(spec: &Spec, dict: &mut Dict, mode: Mode) -> Result<(), Secure
     Ok(())
 }
 
-/// The `sec!(kSecAttrAccessible)` value of a level.
 fn accessible_value(level: KeychainAccessibility) -> CFStringRef {
     match level {
         KeychainAccessibility::Passcode => sec!(kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly),
@@ -467,7 +432,6 @@ fn accessible_value(level: KeychainAccessibility) -> CFStringRef {
     }
 }
 
-/// The same level as the protection an access control is created with.
 fn protection_mode(level: KeychainAccessibility) -> ProtectionMode {
     match level {
         KeychainAccessibility::Passcode => ProtectionMode::AccessibleWhenPasscodeSetThisDeviceOnly,
@@ -482,7 +446,6 @@ fn protection_mode(level: KeychainAccessibility) -> ProtectionMode {
     }
 }
 
-/// `SecAccessControlCreateFlags` for a set of flags, as the SDK's `SecAccessControl.h` numbers them.
 fn flag_bits(flags: &[AccessControlFlag]) -> usize {
     flags.iter().fold(0_usize, |bits, flag| {
         bits | match flag {
@@ -499,20 +462,17 @@ fn flag_bits(flags: &[AccessControlFlag]) -> usize {
     })
 }
 
-/// Reads stored bytes as UTF-8. The copy is zeroed when dropped.
 fn decode(bytes: &[u8], key: &str) -> Result<Zeroizing<String>, SecureStorageError> {
     std::str::from_utf8(bytes)
         .map(|text| Zeroizing::new(text.to_owned()))
         .map_err(|_| SecureStorageError::new(ErrorKind::Corrupt).with_key(key))
 }
 
-/// The keychain file a call uses, on macOS. Other platforms have none.
 #[cfg(target_os = "macos")]
 type SecKeychainHandle = security_framework::os::macos::keychain::SecKeychain;
 #[cfg(not(target_os = "macos"))]
 type SecKeychainHandle = ();
 
-/// With `Fail` or `Skip`, a locked file keychain is reported as `Locked` rather than asked to unlock.
 #[cfg(target_os = "macos")]
 fn ensure_unlocked(
     spec: &Spec,
@@ -545,7 +505,6 @@ fn ensure_unlocked(
     Ok(())
 }
 
-/// Opens the keychain file the spec names, on macOS. Elsewhere there is no file keychain.
 #[cfg(target_os = "macos")]
 fn open_keychain(spec: &Spec) -> Result<Option<SecKeychainHandle>, SecureStorageError> {
     match &spec.keychain_file {
@@ -561,7 +520,6 @@ fn open_keychain(_spec: &Spec) -> Result<Option<SecKeychainHandle>, SecureStorag
     Ok(None)
 }
 
-/// A `CFType` for a Security constant.
 fn constant(value: CFStringRef) -> CFType {
     // SAFETY: Security's constants are valid for the process, and CFType retains them.
     unsafe { CFType::wrap_under_get_rule(value as CFTypeRef) }
@@ -580,7 +538,6 @@ fn put_str(dict: &mut Dict, key: CFStringRef, value: &str) {
     put(dict, key, CFString::new(value).into_CFType());
 }
 
-/// `SecItemCopyMatching`, asking for a result only when `result` is given.
 fn copy_matching(query: &Dict, result: Option<&mut CFTypeRef>) -> OSStatus {
     let out = result.map_or(ptr::null_mut(), |result| result as *mut CFTypeRef);
     // SAFETY: the query is a live dictionary; `out` is null or a live slot for the result.

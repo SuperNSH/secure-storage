@@ -1,18 +1,10 @@
 import type { BackendFactory, StorageBackend, StoredEntry } from "./backend";
 
-/** Options of the memory store. */
 export interface MemoryOptions {
-  /** The entries the store starts with. */
   initialValues?: Record<string, string>;
-  /** How long a read takes, on the timer, in ms. Writes are never delayed. Default 0. */
   readDelayMs?: number;
 }
 
-/**
- * A store in memory, for tests and for apps that keep nothing on the device. Its values end with
- * the app. It keeps the order of a real store: a read waits for the writes queued before it, and
- * a write made during a slow read lands at once.
- */
 export function memoryBackend(options: MemoryOptions = {}): BackendFactory {
   return () => new MemoryBackend(options);
 }
@@ -27,7 +19,6 @@ class MemoryBackend implements StorageBackend {
     this.readDelayMs = options.readDelayMs ?? 0;
   }
 
-  /** Runs `operation` after the writes queued before it. */
   private inOrder<T>(operation: () => T): Promise<T> {
     const run = this.queue.then(operation);
     this.queue = run.then(
@@ -38,8 +29,6 @@ class MemoryBackend implements StorageBackend {
   }
 
   read(key: string): Promise<string | null> {
-    // The answer is taken once the writes before it are done, and the queue is not held while it
-    // waits, so a write made during the delay lands at once.
     const snapshot = this.queue.then(() => this.values.get(key) ?? null);
     if (this.readDelayMs === 0) return snapshot;
     return snapshot.then(
@@ -85,7 +74,6 @@ class MemoryBackend implements StorageBackend {
   }
 
   onProtectedDataChange(): () => void {
-    // Memory has no protected data, so it never changes.
     return () => {};
   }
 }

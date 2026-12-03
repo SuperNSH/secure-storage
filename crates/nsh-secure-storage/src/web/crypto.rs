@@ -1,7 +1,3 @@
-//! WebCrypto: the store's AES-256-GCM key, and sealing and opening of one value. A record is
-//! `[version][12-byte IV][ciphertext and 16-byte tag]`. The store and the key name are the AAD, so
-//! a record moved under another key name does not open.
-
 use js_sys::{Array, Object, Reflect, Uint8Array};
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
@@ -15,7 +11,6 @@ const RECORD_VERSION: u8 = 1;
 const IV_LEN: usize = 12;
 const TAG_LEN: usize = 16;
 
-/// Refuses a page that is not a secure context. WebCrypto is missing there, so nothing is sealed.
 pub(super) fn require_secure_context() -> Result<(), SecureStorageError> {
     let window = web_sys::window().ok_or_else(unavailable)?;
     if !window.is_secure_context() || subtle().is_err() {
@@ -24,7 +19,6 @@ pub(super) fn require_secure_context() -> Result<(), SecureStorageError> {
     Ok(())
 }
 
-/// The page's `crypto.subtle`.
 fn subtle() -> Result<SubtleCrypto, SecureStorageError> {
     let crypto = web_sys::window()
         .ok_or_else(unavailable)?
@@ -36,7 +30,6 @@ fn subtle() -> Result<SubtleCrypto, SecureStorageError> {
         .ok_or_else(unavailable)
 }
 
-/// The data a record is bound to: the store's name, then the key's.
 pub(super) fn aad(store: &str, key: &str) -> Vec<u8> {
     let mut aad = (store.len() as u64).to_be_bytes().to_vec();
     aad.extend_from_slice(store.as_bytes());
@@ -44,8 +37,6 @@ pub(super) fn aad(store: &str, key: &str) -> Vec<u8> {
     aad
 }
 
-/// The store's key. A first write creates it; a race between first writes keeps the first one
-/// stored, and every writer uses that one.
 pub(super) async fn load_or_create_key(
     db: &Db,
     store: &str,
@@ -60,7 +51,6 @@ pub(super) async fn load_or_create_key(
     db.get_key(store).await?.ok_or_else(backend_error)
 }
 
-/// A new AES-256-GCM key. It is not extractable: the page can use it, never read its bytes.
 async fn generate() -> Result<CryptoKey, SecureStorageError> {
     let params = AesKeyGenParams::new("AES-GCM", 256);
     let usages = Array::of2(&JsValue::from_str("encrypt"), &JsValue::from_str("decrypt"));
@@ -74,7 +64,6 @@ async fn generate() -> Result<CryptoKey, SecureStorageError> {
         .map_err(|_| backend_error())
 }
 
-/// Encrypts `plaintext` with a fresh random IV, and returns the record.
 pub(super) async fn seal(
     key: &CryptoKey,
     aad: &[u8],
@@ -99,8 +88,6 @@ pub(super) async fn seal(
     Ok(record)
 }
 
-/// Decrypts a record. `None` when it is malformed, fails its tag, or is not UTF-8: the caller
-/// reads that as absent.
 pub(super) async fn open(key: &CryptoKey, aad: &[u8], record: &[u8]) -> Option<Zeroizing<String>> {
     let (&version, rest) = record.split_first()?;
     if version != RECORD_VERSION || rest.len() < IV_LEN + TAG_LEN {
@@ -126,7 +113,6 @@ fn gcm_params(iv: &[u8], aad: &[u8]) -> AesGcmParams {
     params
 }
 
-/// Logs that an entry cannot be read. The log names the key and never holds a value.
 pub(super) fn log_undecryptable(key: &str) {
     web_sys::console::warn_1(&JsValue::from_str(&format!(
         "nsh-secure-storage: the entry {key:?} cannot be decrypted, so it reads as absent (ERR_SECURE_STORAGE_CORRUPT)"

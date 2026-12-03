@@ -1,6 +1,3 @@
-//! The Android store logic on the host, against a fake Keystore that seals with real AES-GCM.
-//! Assertions on values use `assert!` with no message: a failed test must not print a value.
-
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     fs,
@@ -27,34 +24,25 @@ use crate::{
     WriteOptions, options::PlatformOptions,
 };
 
-/// The state of the fake Keystore, and the faults a test sets on it.
 #[derive(Default)]
 struct State {
     keys: BTreeMap<String, [u8; 32]>,
-    /// Aliases whose key is permanently invalid.
     invalid: BTreeSet<String>,
-    /// Reports no key for any alias, as a null Keystore lookup does.
     hidden: bool,
     fail_has_key: Option<VaultError>,
     fail_seal: Option<VaultError>,
     fail_open: Option<VaultError>,
-    /// A key made from now on is invalid at once.
     invalid_on_create: bool,
     fail_dir: bool,
     panic_on_seal: bool,
     created: usize,
     deleted: usize,
     nonce: u64,
-    /// Whether the user has authenticated, so a key that needs it can be used.
     unlocked: bool,
-    /// How many times the prompt was shown.
     prompts: usize,
-    /// What the next prompts end as. An empty queue means the user passes.
     outcomes: VecDeque<Result<(), VaultError>>,
 }
 
-/// The fake Keystore. It keeps its keys in memory and seals with AES-256-GCM, so a wrong key or
-/// a moved entry fails its tag exactly as on a device.
 struct Fake {
     dir: PathBuf,
     state: Mutex<State>,
@@ -77,7 +65,6 @@ impl Fake {
     }
 }
 
-/// A 12-byte IV from a counter. A device chooses a random one; the fake only needs them unique.
 fn iv_for(counter: u64) -> [u8; 12] {
     let mut iv = [0_u8; 12];
     iv[4..].copy_from_slice(&counter.to_be_bytes());
@@ -107,13 +94,11 @@ impl Keystore for Fake {
 
     fn create_key(&self, policy: &Policy) -> Result<(), VaultError> {
         if policy.strongbox {
-            // The test device has no StrongBox.
             return Err(VaultError::NoStrongBox);
         }
         let alias = policy.alias();
         self.with(|s| {
             s.created += 1;
-            // A distinct key per creation, so a replaced key cannot open an old entry.
             let fill = u8::try_from(s.created).unwrap_or(u8::MAX);
             s.keys.insert(alias.clone(), [fill; 32]);
             s.invalid.remove(&alias);
@@ -217,7 +202,6 @@ impl Keystore for Fake {
     }
 }
 
-/// One test's Keystore, folder and store handles. The folder is removed when the test ends.
 struct Harness {
     fake: Arc<Fake>,
     dir: PathBuf,
@@ -243,36 +227,30 @@ impl Harness {
         }
     }
 
-    /// A store whose key needs a biometric check, once per unlock window.
     fn enforced() -> Self {
         let mut harness = Self::new(false);
         harness.enforce_biometrics = true;
         harness
     }
 
-    /// A store whose key needs a biometric check on every call.
     fn per_operation(reset_on_error: bool) -> Self {
         let mut harness = Self::new(reset_on_error);
         harness.per_operation = true;
         harness
     }
 
-    /// The user's next prompts end as `outcomes`.
     fn script(&self, outcomes: impl IntoIterator<Item = Result<(), VaultError>>) {
         self.fake.with(|s| s.outcomes.extend(outcomes));
     }
 
-    /// How many prompts were shown so far.
     fn prompts(&self) -> usize {
         self.fake.with(|s| s.prompts)
     }
 
-    /// The unlock window ends, as it does after the key's timeout.
     fn relock(&self) {
         self.fake.with(|s| s.unlocked = false);
     }
 
-    /// A handle on the store named `namespace` (the default store when `None`).
     fn store(&self, namespace: Option<&str>) -> SecureStorage {
         let android = AndroidOptions {
             reset_on_error: self.reset_on_error,
@@ -291,22 +269,18 @@ impl Harness {
         )
     }
 
-    /// The default store.
     fn s(&self) -> SecureStorage {
         self.store(None)
     }
 
-    /// The default store's file.
     fn file(&self) -> PathBuf {
         file::path(&self.dir, "nsh_secure_storage")
     }
 
-    /// The default store's key alias.
     fn alias(&self) -> String {
         Policy::from_options(&PlatformOptions::default()).alias()
     }
 
-    /// The default store's key becomes permanently invalid.
     fn invalidate(&self) {
         let alias = self.alias();
         self.fake.with(|s| {
@@ -314,12 +288,10 @@ impl Harness {
         });
     }
 
-    /// (keys created, keys deleted) so far.
     fn counts(&self) -> (usize, usize) {
         self.fake.with(|s| (s.created, s.deleted))
     }
 
-    /// How many entries the default store's file holds.
     fn entries(&self) -> usize {
         file::load(&self.file()).expect("the file loads").len()
     }
@@ -331,7 +303,6 @@ impl Drop for Harness {
     }
 }
 
-/// Runs one future on a runtime, so `nsh_core::blocking` has its pool.
 fn block_on<T>(future: impl Future<Output = T>) -> T {
     tokio::runtime::Builder::new_current_thread()
         .build()
@@ -348,7 +319,6 @@ fn get(store: SecureStorage, key: &str) -> Result<Option<String>, SecureStorageE
         .map(|value| value.map(|value| value.as_str().to_owned()))
 }
 
-/// Whether `key` reads as `expected`. A failed read is a test failure, with no value in it.
 fn holds(store: SecureStorage, key: &str, expected: Option<&str>) -> bool {
     get(store, key).expect("the read succeeds").as_deref() == expected
 }
@@ -363,7 +333,6 @@ fn contains(haystack: &[u8], needle: &str) -> bool {
         .any(|window| window == needle.as_bytes())
 }
 
-/// Every file under `dir`, at any depth.
 fn files_under(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for entry in fs::read_dir(dir).expect("the folder reads").flatten() {
@@ -379,7 +348,6 @@ fn files_under(dir: &Path) -> Vec<PathBuf> {
 
 #[test]
 fn a_transient_keystore_error_never_replaces_the_key() {
-    // Reset is on: a transient error must still never reach it.
     let h = Harness::new(true);
     put(h.s(), "token", "first").unwrap();
     h.fake.with(|s| s.fail_seal = Some(VaultError::Failed));
@@ -391,7 +359,6 @@ fn a_transient_keystore_error_never_replaces_the_key() {
         s.fail_seal = None;
         s.fail_has_key = Some(VaultError::Failed);
     });
-    // A failed lookup is not "no key": nothing is created.
     assert_eq!(
         code(&put(h.s(), "other", "x").unwrap_err()),
         "ERR_SECURE_STORAGE_BACKEND"
@@ -424,7 +391,6 @@ fn user_not_authenticated_is_locked_not_mismatch() {
         code(&put(h.s(), "token", "second").unwrap_err()),
         "ERR_SECURE_STORAGE_LOCKED"
     );
-    // Reset is on, yet a locked keystore never reaches the reset path.
     assert_eq!(h.counts(), (1, 0));
     assert_eq!(h.entries(), 1);
 }
@@ -459,11 +425,9 @@ fn reset_on_error_recovers_once_when_opted_in() {
 fn reset_on_error_runs_at_most_once() {
     let h = Harness::new(true);
     put(h.s(), "token", "first").unwrap();
-    // The fresh key is invalid too: one reset is tried, then the error is reported.
     h.fake.with(|s| s.invalid_on_create = true);
     h.invalidate();
     let error = put(h.s(), "token", "second").unwrap_err();
-    // R3: a fresh key that fails too is reset_failed, reported once.
     assert_eq!(code(&error), "ERR_SECURE_STORAGE_RESET_FAILED");
     assert_eq!(h.counts(), (2, 1));
 }
@@ -496,7 +460,6 @@ fn android_null_keystore_read_with_stored_data_keeps_key() {
 fn restored_ciphertext_without_key_is_kept_and_reported() {
     let h = Harness::new(true);
     put(h.s(), "token", "first").unwrap();
-    // A restore brings the file back without the Keystore key.
     h.fake.with(|s| s.keys.clear());
     let error = get(h.s(), "token").unwrap_err();
     assert_eq!(code(&error), "ERR_SECURE_STORAGE_KEY_MISSING");
@@ -512,7 +475,6 @@ fn restored_ciphertext_without_key_is_kept_and_reported() {
 
 #[test]
 fn ciphertext_moved_to_another_key_fails_its_tag() {
-    // Reset is off: a failed tag is reported and kept, not wiped.
     let h = Harness::new(false);
     put(h.s(), "one", "secret-one").unwrap();
     let mut entries = file::load(&h.file()).unwrap();
@@ -531,7 +493,6 @@ fn file_written_atomically() {
     let h = Harness::new(false);
     put(h.s(), "token", "first").unwrap();
     let before = fs::read(h.file()).unwrap();
-    // A write that fails while sealing leaves the old file whole.
     h.fake.with(|s| s.fail_seal = Some(VaultError::Failed));
     assert_eq!(
         code(&put(h.s(), "token", "second").unwrap_err()),
@@ -541,7 +502,6 @@ fn file_written_atomically() {
     h.fake.with(|s| s.fail_seal = None);
     put(h.s(), "token", "second").unwrap();
     assert!(holds(h.s(), "token", Some("second")));
-    // No temporary file is left, and the file on disk holds no plaintext.
     assert!(!h.file().with_extension("json.tmp").exists());
     let on_disk = fs::read(h.file()).unwrap();
     assert!(!contains(&on_disk, "second"));
@@ -588,7 +548,6 @@ fn reserved_key_characters_round_trip() {
     }
     let all = block_on(h.s().read_all(&Default::default())).unwrap();
     assert_eq!(all.len(), keys.len());
-    // Keys never become file names: the folder holds one store file, inside its own folder.
     let files = files_under(&h.dir);
     assert_eq!(files.len(), 1);
     assert!(files[0].starts_with(h.dir.join("nsh-secure-storage")));
@@ -610,7 +569,6 @@ fn backend_load_failure_is_coded_error() {
     assert_eq!(code(&error), "ERR_SECURE_STORAGE_BACKEND");
     h.fake.with(|s| s.fail_dir = false);
     put(h.s(), "token", "first").unwrap();
-    // A panic in the Keystore is a coded error too, and the store stays usable.
     h.fake.with(|s| s.panic_on_seal = true);
     assert_eq!(
         code(&put(h.s(), "token", "second").unwrap_err()),
@@ -649,7 +607,6 @@ fn require_strong_box_without_strongbox_is_not_available() {
     );
     let error = put(store, "token", "first").unwrap_err();
     assert_eq!(code(&error), "ERR_SECURE_STORAGE_NOT_AVAILABLE");
-    // No key and no file are made when the device cannot give the key.
     assert_eq!(h.counts(), (0, 0));
     assert!(!h.file().exists());
 }
@@ -659,13 +616,11 @@ fn per_operation_biometric_prompts_every_call() {
     let h = Harness::per_operation(false);
     put(h.s(), "a", "1").unwrap();
     assert_eq!(h.prompts(), 1);
-    // The fake stays unlocked, so only the store's own rule can ask again.
     assert!(holds(h.s(), "a", Some("1")));
     assert!(holds(h.s(), "a", Some("1")));
     assert_eq!(h.prompts(), 3);
     put(h.s(), "b", "2").unwrap();
     assert_eq!(h.prompts(), 4);
-    // One prompt covers a whole read_all, and a check of presence never prompts.
     assert_eq!(
         block_on(h.s().read_all(&Default::default())).unwrap().len(),
         2
@@ -674,7 +629,6 @@ fn per_operation_biometric_prompts_every_call() {
     assert_eq!(h.prompts(), 5);
     block_on(h.s().delete("a", &Default::default())).unwrap();
     assert_eq!(h.prompts(), 6);
-    // Nothing to delete, nothing to protect.
     block_on(h.s().delete("a", &Default::default())).unwrap();
     assert_eq!(h.prompts(), 6);
 }
@@ -709,14 +663,11 @@ fn biometric_cancel_resolves_once() {
     h.script([Err(VaultError::Cancelled)]);
     let error = put(h.s(), "a", "1").unwrap_err();
     assert_eq!(code(&error), "ERR_SECURE_STORAGE_AUTH_CANCELLED");
-    // One prompt, one answer: no retry, no reset, and nothing written.
     assert_eq!(h.prompts(), 1);
     assert!(!h.file().exists());
     assert_eq!(h.counts().1, 0);
-    // The next call is its own prompt, and works.
     put(h.s(), "a", "1").unwrap();
     assert_eq!(h.prompts(), 2);
-    // A cancelled read keeps the entry.
     h.script([Err(VaultError::Cancelled)]);
     assert_eq!(
         code(&get(h.s(), "a").unwrap_err()),
@@ -769,6 +720,5 @@ fn invalidated_biometric_key_reports_then_recovers_on_opt_in() {
     put(h.s(), "a", "2").unwrap();
     assert!(holds(h.s(), "a", Some("2")));
     assert_eq!(h.counts(), (2, 1));
-    // Every call still authenticated: the first put, the failed one, its retry, and the read.
     assert_eq!(h.prompts(), 4);
 }

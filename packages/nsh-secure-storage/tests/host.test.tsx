@@ -1,6 +1,5 @@
 import { expect, open, test } from "nsh/test";
 
-/** A keychain stand-in in the test process: the handlers a host app implements. */
 function fakeHost(failRead?: string) {
   const items = new Map<string, string>();
   const handlers = {

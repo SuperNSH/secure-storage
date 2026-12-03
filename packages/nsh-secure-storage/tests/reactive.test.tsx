@@ -25,7 +25,6 @@ test("a binding on a key wakes for its own writes", async () => {
 
 test("a write made during a slow read wins over the read's answer", async () => {
   const app = await open("../App.tsx", { clock: {} });
-  // The slow read is still in flight: its answer is ten seconds away on the clock.
   expect(line(app.texts(), "gamma").startsWith("gamma none")).toBe(true);
   await app.press("id:write-gamma");
   await app.waitFor("text:/^gamma new/");

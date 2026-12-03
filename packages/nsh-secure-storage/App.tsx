@@ -3,12 +3,10 @@ import { hostBackend } from "./src/host";
 import { memoryBackend } from "./src/memory";
 import { SecureStorage, SecureStorageError, useSecureValue } from "./src";
 
-/** The embedding app's store when there is one, else a memory store. */
 const storage = host.available()
   ? new SecureStorage({ backend: hostBackend, iOptions: { accountName: "nsh-secure-storage-demo" } })
   : SecureStorage.memory();
 
-/** Its reads take ten seconds on the clock, so a write can land while one is in flight. */
 const slow = new SecureStorage({
   backend: memoryBackend({ initialValues: { gamma: "old" }, readDelayMs: 10_000 }),
 });
@@ -21,7 +19,6 @@ function codeOf(error: unknown): string {
   return error instanceof SecureStorageError ? error.code : "unknown error";
 }
 
-/** A button. It shows what its action returns, or the error's code. */
 function Action(props: { id: string; label: string; run: () => Promise<string> }) {
   const press = () => {
     props.run().then(
@@ -36,7 +33,6 @@ function Action(props: { id: string; label: string; run: () => Promise<string> }
   );
 }
 
-/** A key as a reactive value. Its line counts the runs of its own binding. */
 function Probe(props: { name: string; store: SecureStorage }) {
   const secure = useSecureValue(props.name, { storage: props.store });
   let runs = 0;

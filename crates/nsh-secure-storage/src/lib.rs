@@ -1,9 +1,3 @@
-//! Secure key-value storage for Native Shell apps, on each platform's own secret store.
-//!
-//! [`SecureStorage`] is a `Copy` handle to one store. Values are read and written asynchronously,
-//! so the engine thread never waits on the platform. [`use_secure_value`] reads one key as a
-//! reactive value that follows the writes made through the same store.
-
 #[cfg(any(target_os = "android", test))]
 mod android;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -54,7 +48,6 @@ pub use windows::WindowsBackend;
 
 use nsh_core::prelude::*;
 
-/// The crate's UI set: what TSX imports from `nsh-secure-storage/native`.
 #[native_module("nsh-secure-storage/native")]
 fn native(registry: &mut Registry) {
     registry.class::<NativeSecureStorage>();

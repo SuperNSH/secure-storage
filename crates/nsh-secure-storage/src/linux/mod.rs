@@ -1,6 +1,3 @@
-//! The Linux backend. Each key is one Secret Service item, through `keyring-core`'s store. The
-//! item's `service` attribute is the store's name and its `username` is the key.
-
 use std::{
     collections::{BTreeMap, HashMap},
     sync::Arc,
@@ -19,13 +16,10 @@ use crate::{
     options::PlatformOptions,
 };
 
-/// The backend for Linux. It reads the Secret Service, or a store it was given.
 pub struct LinuxBackend {
     source: Arc<Source>,
 }
 
-/// Where the store comes from. The Secret Service is connected on first use, from the blocking
-/// pool, so the engine thread never waits on D-Bus.
 enum Source {
     Fixed(Arc<CredentialStore>),
     #[cfg(target_os = "linux")]
@@ -33,14 +27,12 @@ enum Source {
 }
 
 impl LinuxBackend {
-    /// A backend on `store`. Apps and tests use this to supply a store.
     pub fn with_store(store: Arc<CredentialStore>) -> Self {
         Self {
             source: Arc::new(Source::Fixed(store)),
         }
     }
 
-    /// The backend on the user's Secret Service.
     #[cfg(target_os = "linux")]
     pub fn system() -> Self {
         Self {
@@ -50,7 +42,6 @@ impl LinuxBackend {
 }
 
 impl Source {
-    /// The store. A Secret Service that is not running yet is an error now, and is retried later.
     fn store(&self) -> Result<Arc<CredentialStore>, SecureStorageError> {
         match self {
             Source::Fixed(store) => Ok(Arc::clone(store)),
@@ -69,7 +60,6 @@ impl Source {
     }
 }
 
-/// What one call addresses. Owned, so the blocking work can run with it.
 struct Call {
     source: Arc<Source>,
     account: String,
@@ -81,13 +71,10 @@ impl Call {
     }
 }
 
-/// The Secret Service item of `key` in the store named `account`.
 fn entry(store: &CredentialStore, account: &str, key: &str) -> Result<Entry, SecureStorageError> {
     store.build(account, key, None).map_err(map_error)
 }
 
-/// Writes `value` and reads it back. A store that accepts the write but keeps other bytes is
-/// retried once, then reported: a silent miss would look like success.
 fn write(call: &Call, key: &str, value: &[u8]) -> Result<(), SecureStorageError> {
     let store = call.store()?;
     let entry = entry(&*store, &call.account, key)?;
@@ -130,7 +117,6 @@ fn read_all(call: &Call) -> Result<BTreeMap<String, Zeroizing<String>>, SecureSt
     for (key, item) in items(&*store, &call.account)? {
         let bytes = match item.get_secret() {
             Ok(bytes) => Zeroizing::new(bytes),
-            // Deleted between the search and the read: it is not there any more.
             Err(KeyringError::NoEntry) => continue,
             Err(error) => return Err(map_error(error).with_key(&key)),
         };
@@ -150,8 +136,6 @@ fn delete_all(call: &Call) -> Result<(), SecureStorageError> {
     Ok(())
 }
 
-/// Every key of the store named `account`, with its item. The search matches the service
-/// attribute; each item's names are checked again, so no other store's item is ever touched.
 fn items(
     store: &CredentialStore,
     account: &str,
@@ -163,14 +147,12 @@ fn items(
         match item.get_specifiers() {
             Some((service, key)) if service == account => mine.push((key, item)),
             Some(_) => {}
-            // An item of this store without its key name is not one this crate wrote.
             None => return Err(SecureStorageError::new(ErrorKind::Corrupt)),
         }
     }
     Ok(mine)
 }
 
-/// The value as text. A value that is not UTF-8 was not written by this crate: `Corrupt`.
 fn decode(bytes: Zeroizing<Vec<u8>>) -> Result<Zeroizing<String>, SecureStorageError> {
     let text =
         std::str::from_utf8(&bytes).map_err(|_| SecureStorageError::new(ErrorKind::Corrupt))?;
@@ -185,7 +167,6 @@ fn account_of(options: &PlatformOptions) -> Result<String, SecureStorageError> {
     Ok(account)
 }
 
-/// Runs blocking Secret Service work off the engine thread.
 async fn run<R: Send + 'static>(
     work: impl FnOnce() -> R + Send + 'static,
 ) -> Result<R, SecureStorageError> {

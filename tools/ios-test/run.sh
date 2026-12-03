@@ -1,7 +1,4 @@
 #!/bin/sh
-# Runs tests/ios_keychain.rs on a booted simulator, against its real Keychain.
-# The simulator reads an app's entitlements from these Mach-O sections, as Xcode's Simulated.xcent does.
-# Usage: tools/ios-test/run.sh <simulator udid>
 set -eu
 udid=$1
 root=$(cd "$(dirname "$0")/../.." && pwd)

@@ -1,8 +1,5 @@
 #![cfg(target_os = "linux")]
 
-//! With no Secret Service on the bus, every call reports a code. Runs only in the Docker image,
-//! in its own process: it points the process's session bus at a socket that does not exist.
-
 use std::{future::Future, sync::Arc};
 
 use nsh_secure_storage::{

@@ -1,6 +1,3 @@
-//! The macOS Keychain backend, against a throwaway keychain file in a temp folder. The login
-//! keychain is never opened: every test names its own file and deletes it afterwards.
-
 #![cfg(target_os = "macos")]
 
 use std::{
@@ -23,25 +20,20 @@ use security_framework::{
     os::macos::keychain::{CreateOptions, SecKeychain},
 };
 
-// `security-framework-sys` does not export this attribute name, so the test declares it.
 #[link(name = "Security", kind = "framework")]
 unsafe extern "C" {
     static kSecAttrCreationDate: CFStringRef;
 }
 
-/// Turns keychain interaction off for this whole test process, once, before any keychain call.
-/// Then no test can open a system dialog: a call that would ask fails with `errSecInteractionNotAllowed`.
 fn no_dialogs() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         let guard = SecKeychain::disable_user_interaction().expect("interaction can be turned off");
-        // Kept off for the rest of the process: dropping the guard would turn interaction back on.
         std::mem::forget(guard);
         assert!(!SecKeychain::user_interaction_allowed().expect("interaction state is readable"));
     });
 }
 
-/// A keychain file that exists for one test, and is removed when the test ends.
 struct ScratchKeychain {
     path: PathBuf,
 }
@@ -49,12 +41,10 @@ struct ScratchKeychain {
 impl ScratchKeychain {
     fn create(name: &str) -> Self {
         no_dialogs();
-        // A run killed mid-test skips Drop, so earlier leftovers are removed here (files only).
         if let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) {
             for entry in entries.flatten() {
                 let file = entry.file_name();
                 let file = file.to_string_lossy();
-                // Tests run in parallel, so leave this process's own keychains alone.
                 let own = format!("-{}.keychain-db", std::process::id());
                 if file.starts_with("nsh-secure-storage-")
                     && file.ends_with(".keychain-db")
@@ -86,7 +76,6 @@ impl Drop for ScratchKeychain {
     }
 }
 
-/// Options that target `keychain` and `service`, using the file keychain.
 fn options(keychain: &Path, service: &str) -> PlatformOptions {
     let mut platform = PlatformOptions::default();
     platform.macos = MacOsOptions::default();
@@ -100,14 +89,12 @@ fn store(keychain: &Path, service: &str) -> SecureStorage {
     SecureStorage::new(with_platform(options(keychain, service)))
 }
 
-/// The store options for `platform`. The options struct is `#[non_exhaustive]`, so it is set field by field.
 fn with_platform(platform: PlatformOptions) -> SecureStorageOptions {
     let mut options = SecureStorageOptions::default();
     options.platform = platform;
     options
 }
 
-/// Runs one Keychain future on a runtime, so `nsh_core::blocking` has its pool.
 fn run<T>(future: impl std::future::Future<Output = T>) -> T {
     no_dialogs();
     tokio::runtime::Builder::new_current_thread()
@@ -140,7 +127,6 @@ fn macos_keychain_round_trip() {
     assert!(!run(storage.contains_key("token", &Default::default())).unwrap());
 }
 
-/// The creation date of the item of `service` and `account` in `keychain`, as the keychain sets it.
 fn creation_date(keychain: &Path, service: &str, account: &str) -> f64 {
     let keychain = SecKeychain::open(keychain).expect("the throwaway keychain opens");
     let found = ItemSearchOptions::new()
@@ -168,7 +154,6 @@ fn creation_date(keychain: &Path, service: &str, account: &str) -> f64 {
 
 #[test]
 fn apple_write_overwrites_without_delete() {
-    // A delete then an add would give the item a new creation date; an update keeps the date.
     let scratch = ScratchKeychain::create("update");
     let storage = store(&scratch.path, "nss-update");
     write(storage, "k", "one");
@@ -187,7 +172,6 @@ fn apple_write_overwrites_without_delete() {
 
 #[test]
 fn apple_transient_failure_keeps_item() {
-    // A locked keychain is a transient failure: a read, a write and a delete fail, and the item stays.
     let scratch = ScratchKeychain::create("transient");
     write(store(&scratch.path, "nss-transient"), "k", "keep-me");
     let mut platform = options(&scratch.path, "nss-transient");
@@ -254,7 +238,6 @@ fn macos_read_all_is_scoped_to_the_account_name() {
 
 #[test]
 fn apple_read_finds_item_written_with_other_accessibility() {
-    // Upstream #1269: an item written at one level must be found by a read that names another.
     let scratch = ScratchKeychain::create("accessibility");
     let mut written = options(&scratch.path, "nss-accessibility");
     written.macos.apple.accessibility = KeychainAccessibility::Unlocked;
@@ -327,7 +310,6 @@ fn apple_locked_device_returns_coded_error() {
 
 #[test]
 fn macos_data_protection_without_entitlement_names_the_fix() {
-    // An unsigned test binary has no keychain access group, so the data protection keychain refuses it.
     let mut platform = PlatformOptions::default();
     platform.macos.apple.account_name = "nss-entitlement".to_owned();
     let storage = SecureStorage::new(with_platform(platform));
@@ -339,7 +321,6 @@ fn macos_data_protection_without_entitlement_names_the_fix() {
 
 #[test]
 fn macos_access_control_is_refused_on_the_file_keychain() {
-    // The file keychain refuses access control (`errSecParam`), so the refusal is named up front.
     let scratch = ScratchKeychain::create("access-control");
     let mut platform = options(&scratch.path, "nss-access-control");
     platform.macos.apple.access_control_flags = vec![AccessControlFlag::UserPresence];

@@ -2,14 +2,14 @@
 
 What each platform's store protects, what survives uninstall, reinstall, backup and device transfer, the size limits, and what was run here. Plain statements only. Everything here is checked by reading the source and by the CI runs on GitHub Actions (this repo builds and tests there, not on a developer's machine). A claim that no run backs is marked unverified.
 
-Status as of 2026-11-19. Upstream's issues that these rows answer are listed in [`upstream-triage.md`](upstream-triage.md) (R23).
+Status as of 2026-12-08. Upstream's issues that these rows answer are listed in [`upstream-triage.md`](upstream-triage.md) (R23).
 
 ## What was run here
 
 | Platform | What was built | What was run | What was not run |
 |---|---|---|---|
-| macOS, Rust crate | `cargo test` for the crate, Apple backend on a file keychain | The crate's 1 MiB round trip (`large_value_round_trips_on_every_platform`) on a throwaway file keychain: passed. The TSX package's 21 tests on the memory and host backends: passed. | The Rust store through the Native Shell runner: a save fails with `ERR_SECURE_STORAGE_BACKEND` on the same throwaway keychain (see below). |
-| iOS, Rust crate | `cargo check --target aarch64-apple-ios-sim`: passes | Nothing on a simulator or device | A simulator or device run |
+| macOS, Rust crate | `cargo test` for the crate, Apple backend on a file keychain | The crate's 1 MiB round trip (`large_value_round_trips_on_every_platform`) on a throwaway file keychain: passed. The TSX package's 21 tests on the memory and host backends: passed. The Rust store through the Native Shell runner on a GitHub macOS runner: passed (see below). | The same runner test on a developer's Mac: a save fails with `ERR_SECURE_STORAGE_BACKEND` on the throwaway keychain (see below). |
+| iOS, Rust crate | `cargo test --target aarch64-apple-ios-sim --test ios_keychain` in the `ios-keychain` CI job | The four `tests/ios_keychain.rs` tests on a booted simulator with a throwaway entitlement: write/update/delete, account-scoped `read_all`/`delete_all`, accessibility levels and a 1 MiB value | A device run, and the `biometryAny` and Face ID prompts |
 | iOS embedding host | `native/ios/SecureStorageHost.swift`, `swiftc -typecheck` against the iPhone Simulator SDK: passes | Nothing in a host app | A host app run |
 | Android embedding host | `native/android/SecureStorageHost.kt`, compiled with the Kotlin 2 compiler against `android-37.0`: passes | Nothing on a device or emulator | A device or emulator run |
 | Android, Rust crate | Store and biometric-prompt logic in `cargo test` on every host, against a fake Keystore that really seals with AES-GCM (`src/android/tests.rs`). `cargo clippy --target aarch64-linux-android` is a CI job | The JNI Keystore on a device or emulator: not run in this audit | A device or emulator run, and every biometric prompt |
@@ -21,7 +21,7 @@ The TSX package's tests use a memory store and a fake host (the `secureStorage.*
 
 ## The Rust store through the runner on macOS
 
-`nsh test` on the demo app (`tools/keychain-app`) builds the crate into the runner and saves, reads and removes a value in a throwaway file keychain. On a developer's Mac that save failed with `ERR_SECURE_STORAGE_BACKEND`, and the cause was never found. The CI job `runner test (macos, demo-rs)` makes a fresh keychain with `security create-keychain` and runs the same test on a GitHub macOS runner: it passes (run 44401010857, https://github.com/SuperNSH/secure-storage/actions/runs/44401010857). So the crate and the runner work together; the failure is specific to that developer's machine (its keychain setup or the old path), and is not reproduced. Not investigated further.
+`nsh test` on the test app (`tools/keychain-app`) builds the crate into the runner and saves, reads and removes a value in a throwaway file keychain. On a developer's Mac that save failed with `ERR_SECURE_STORAGE_BACKEND`, and the cause was never found. The CI job `runner test (macos, keychain app)` makes a fresh keychain with `security create-keychain` and runs the same test on a GitHub macOS runner: it passes (run 44401010857, https://github.com/SuperNSH/secure-storage/actions/runs/44401010857). So the crate and the runner work together; the failure is specific to that developer's machine (its keychain setup or the old path), and is not reproduced. Not investigated further.
 
 A related finding: with a keychain path that does not exist, the crate's write reported success and the read found nothing. The item may have been written somewhere else. Use only a keychain file that exists, and make it with `security create-keychain -p "" <absolute path>`.
 

@@ -2,6 +2,8 @@ export type SecureStorageErrorCode =
   | "ERR_SECURE_STORAGE_LOCKED"
   | "ERR_SECURE_STORAGE_NOT_AVAILABLE"
   | "ERR_SECURE_STORAGE_KEY_INVALIDATED"
+  | "ERR_SECURE_STORAGE_KEY_MISSING"
+  | "ERR_SECURE_STORAGE_RESET_FAILED"
   | "ERR_SECURE_STORAGE_CORRUPT"
   | "ERR_SECURE_STORAGE_AUTH_CANCELLED"
   | "ERR_SECURE_STORAGE_AUTH_FAILED"
@@ -15,6 +17,10 @@ const MESSAGES: Record<SecureStorageErrorCode, string> = {
     "This platform cannot do this here. Check the options and the platform's support.",
   ERR_SECURE_STORAGE_KEY_INVALIDATED:
     "The key for this data was invalidated, so the data cannot be read. Delete the key and write it again.",
+  ERR_SECURE_STORAGE_KEY_MISSING:
+    "The key for this data is missing, so the data cannot be read. The data was kept, and nothing was deleted.",
+  ERR_SECURE_STORAGE_RESET_FAILED:
+    "The key was invalidated and the store was reset, but the data still cannot be used.",
   ERR_SECURE_STORAGE_CORRUPT: "The stored data is damaged and cannot be decoded.",
   ERR_SECURE_STORAGE_AUTH_CANCELLED: "The user cancelled the authentication prompt.",
   ERR_SECURE_STORAGE_AUTH_FAILED: "Authentication failed.",

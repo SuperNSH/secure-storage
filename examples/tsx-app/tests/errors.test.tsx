@@ -28,6 +28,24 @@ test("an unknown failure becomes a backend error without its text", () => {
   expect(mapped.message.includes("abc")).toBe(false);
 });
 
+test("the Rust store's missing-key and reset-failed codes keep their names", () => {
+  const missing = asStorageError(
+    { code: "ERR_SECURE_STORAGE_KEY_MISSING", message: "a value was here" },
+    "token",
+  );
+  expect(missing.code).toBe("ERR_SECURE_STORAGE_KEY_MISSING");
+  expect(missing.key).toBe("token");
+  expect(missing.message.includes("a value was here")).toBe(false);
+
+  const reset = asStorageError(
+    { code: "ERR_SECURE_STORAGE_RESET_FAILED", message: "a value was here" },
+    "token",
+  );
+  expect(reset.code).toBe("ERR_SECURE_STORAGE_RESET_FAILED");
+  expect(reset.key).toBe("token");
+  expect(reset.message.includes("a value was here")).toBe(false);
+});
+
 test("the key is named, and only the key", () => {
   const error = storageError("ERR_SECURE_STORAGE_LOCKED", "account");
   expect(error.key).toBe("account");

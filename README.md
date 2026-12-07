@@ -161,6 +161,8 @@ A refused host capability passes through as `ERR_ACCESS_DENIED`.
 
 See [`docs/platforms.md`](docs/platforms.md) for the details behind each row.
 
+The crate declares the platform permissions its biometric options need: `USE_BIOMETRIC` on Android and `NSFaceIDUsageDescription` on iOS. An app can override the iOS wording under `ios.infoPlist` in its `nsh.json`.
+
 ## What CI does, and what it does not
 
 CI runs on every push to `master`, on pull requests, and on a manual dispatch:

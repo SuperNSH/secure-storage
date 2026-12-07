@@ -1,6 +1,6 @@
 # Brief: real iOS run and the core's open requirements
 
-Read `docs/brief-common.md` and `docs/decisions.md` first. You own `crates/nsh-secure-storage/src/{store,reactive,backend,error,options,memory}.rs`, `src/apple/**`, `tests/{core,reactive,apple,docs}.rs` and `docs/decisions.md`. Others are adding `src/android/`, `src/windows/`, `src/linux/`, `src/web/`, and lines in `src/lib.rs` and `Cargo.toml`, so keep edits there small.
+Read `docs/brief-common.md` and `docs/decisions.md` first. You own `src/{store,reactive,backend,error,options,memory}.rs`, `src/apple/**`, `tests/{core,reactive,apple,docs}.rs` and `docs/decisions.md`. Others are adding `src/android/`, `src/windows/`, `src/linux/`, `src/web/`, and lines in `src/lib.rs` and `Cargo.toml`, so keep edits there small.
 
 ## 1. A real iOS run
 

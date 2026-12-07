@@ -1,0 +1,11 @@
+{
+  "name": "Secure storage demo",
+  "id": "dev.supernsh.securestorage.demo",
+  "version": "0.1.0",
+  "build": 1,
+  "entry": "App.tsx",
+  "capabilities": { "host": ["secureStorage.*"] },
+  "dependencies": {
+    "nsh-secure-storage": { "path": "../.." }
+  }
+}

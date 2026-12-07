@@ -1,0 +1,11 @@
+{
+  "name": "nsh-secure-storage tsx",
+  "id": "dev.supernsh.securestorage.tsx",
+  "version": "0.1.0",
+  "build": 1,
+  "entry": "App.tsx",
+  "capabilities": { "host": ["secureStorage.*"] },
+  "dependencies": {
+    "nsh-secure-storage": { "path": "../.." }
+  }
+}

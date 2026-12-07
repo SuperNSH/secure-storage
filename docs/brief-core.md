@@ -1,6 +1,6 @@
 # Brief: Rust core, memory backend and Apple backend
 
-Read `docs/brief-common.md` first. You own `crates/nsh-secure-storage/**`, `Cargo.toml`, `Cargo.lock` and `docs/decisions.md`. Another agent writes `docs/upstream-triage.md` and `docs/requirements.md` at the same time. If `docs/requirements.md` exists when you finish a group, read it and meet what applies to `core` and `apple`.
+Read `docs/brief-common.md` first. You own `src/**`, `Cargo.toml`, `Cargo.lock` and `docs/decisions.md`. Another agent writes `docs/upstream-triage.md` and `docs/requirements.md` at the same time. If `docs/requirements.md` exists when you finish a group, read it and meet what applies to `core` and `apple`.
 
 Other agents add the Android, Windows, Linux and web backends after you, so make that easy and do not write them. Give each platform its own module, behind `#[cfg]`, and keep each backend's dependencies under target-specific tables.
 
@@ -46,7 +46,7 @@ For iOS and macOS, with `security-framework` at its newest version, and `securit
 
 ## Tests
 
-`crates/nsh-secure-storage/tests/`, through `Headless` where UI is involved. At least:
+`tests/`, through `Headless` where UI is involved. At least:
 
 - `write_read_delete_round_trip`, `read_all_and_delete_all`, `contains_key`, `writing_none_deletes`, `empty_string_is_a_value`, `long_value_round_trips`, `keys_with_special_characters`, `delete_all_touches_only_its_own_store`
 - `listener_runs_on_write_and_delete`, `stop_ends_a_listener`, `listeners_are_per_surface`
@@ -63,6 +63,6 @@ For iOS and macOS, with `security-framework` at its newest version, and `securit
 3. `cargo test --all-features` exits 0, with every test above present and passing.
 4. `cargo check --target aarch64-apple-ios` and `--target aarch64-apple-ios-sim` exit 0.
 5. A script reads each direct dependency's newest stable version from crates.io and compares it with `Cargo.toml`. Paste the output. Use a generic User-Agent, and no personal details.
-6. `grep -rn "println\|dbg!\|eprintln" crates/nsh-secure-storage/src` finds nothing that could print a value.
+6. `grep -rn "println\|dbg!\|eprintln" src` finds nothing that could print a value.
 7. You broke the code on purpose for the per-key binding, the write-during-read rule, and one Apple status mapping, saw each test fail, and restored it. Say how.
 8. A real iOS check: in a simulator you created, a small test app built with `nsh test ... --target ios`, or a demo, writes, reads, deletes and lists through the real Keychain. Say what you ran. If it cannot be done, say exactly why.

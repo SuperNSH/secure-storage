@@ -1,8 +1,18 @@
 # nsh-secure-storage
 
-Secure key-value storage for [Native Shell](https://nsh.dev) apps, in Rust and TypeScript: one API over each platform's own secret store. It is the Native Shell version of [`flutter_secure_storage`](https://github.com/juliansteenbakker/flutter_secure_storage) 11.2.0, and it fixes the problems reported against that package.
+Secure key-value storage for [Native Shell](https://nsh.dev) apps, in Rust and TSX: one API over each platform's own secret store. It is the Native Shell version of [`flutter_secure_storage`](https://github.com/juliansteenbakker/flutter_secure_storage) 11.2.0, and it fixes the problems reported against that package.
 
-Values are kept in the Keychain on Apple platforms, and in the other stores listed under [Platforms](#platforms). The web has no secret store, so nothing stored there is secret from a script on the page. [`docs/platforms.md`](docs/platforms.md) says what each platform protects, and what survives uninstall, backup and device transfer.
+Values are kept in the Keychain on Apple platforms, in AndroidKeyStore and the app's `no_backup` folder on Android, in Credential Manager and an encrypted file on Windows, in the Secret Service on Linux, and in WebCrypto and IndexedDB on the web. The web has no secret store: see [`docs/platforms.md`](docs/platforms.md) for what each platform protects, and what survives uninstall, backup and device transfer.
+
+What it does:
+
+- Stores, reads, lists and deletes key-value pairs, in Rust and in TSX.
+- Keeps writes ordered and makes a slow read lose to a newer write.
+- Reports failures with stable codes such as `ERR_SECURE_STORAGE_LOCKED` or `ERR_SECURE_STORAGE_CORRUPT`. A message names the key, never a value.
+- Offers listeners and a reactive `useSecureValue` read in TSX.
+- Serves signed TSX packages through the host's `secureStorage.*` handlers, with no Rust crate.
+
+`docs/parity.md` maps the upstream API to this one. `docs/decisions.md` records why each backend was chosen.
 
 ## Install
 
@@ -12,183 +22,84 @@ In the app's directory:
 nsh add nsh-secure-storage
 ```
 
-Needs NSH 0.8.0 or later. In a Rust app, `cargo add nsh-secure-storage` pulls in nsh-core 0.8.
+Needs NSH 0.8.1 or later. In a Rust app, `cargo add nsh-secure-storage`.
 
 The TSX imports are `nsh-secure-storage`, `nsh-secure-storage/host`, `nsh-secure-storage/memory` and `nsh-secure-storage/rust`.
 
-### Rust
+## Try the demo
+
+The demo in `examples/demo` stores a value through the host's `secureStorage.*` handlers when it is embedded, and in memory when it runs standalone. Open it on the web at https://supernsh.github.io/secure-storage/, or download a build of the latest `master`:
+
+| Platform | Download |
+|---|---|
+| macOS (Apple silicon) | [secure-storage-demo-macos-arm64.zip](https://github.com/SuperNSH/secure-storage/releases/latest/download/secure-storage-demo-macos-arm64.zip) |
+| macOS (Intel) | [secure-storage-demo-macos-x86_64.zip](https://github.com/SuperNSH/secure-storage/releases/latest/download/secure-storage-demo-macos-x86_64.zip) |
+| Linux x86_64 | [secure-storage-demo-linux-x86_64.tar.gz](https://github.com/SuperNSH/secure-storage/releases/latest/download/secure-storage-demo-linux-x86_64.tar.gz) |
+| Linux arm64 | [secure-storage-demo-linux-arm64.tar.gz](https://github.com/SuperNSH/secure-storage/releases/latest/download/secure-storage-demo-linux-arm64.tar.gz) |
+| Windows x86_64 | [secure-storage-demo-windows-x86_64.zip](https://github.com/SuperNSH/secure-storage/releases/latest/download/secure-storage-demo-windows-x86_64.zip) |
+| Windows arm64 | [secure-storage-demo-windows-arm64.zip](https://github.com/SuperNSH/secure-storage/releases/latest/download/secure-storage-demo-windows-arm64.zip) |
+| iOS simulator | [secure-storage-demo-ios-simulator.zip](https://github.com/SuperNSH/secure-storage/releases/latest/download/secure-storage-demo-ios-simulator.zip) |
+| Android (arm64) | [secure-storage-demo-android.apk](https://github.com/SuperNSH/secure-storage/releases/latest/download/secure-storage-demo-android.apk) |
+| Web (static site) | [secure-storage-demo-web.tar.gz](https://github.com/SuperNSH/secure-storage/releases/latest/download/secure-storage-demo-web.tar.gz) |
+
+**macOS:** the app is signed ad hoc, not notarized, and needs macOS 14 or later. Clear the browser quarantine before opening it: `xattr -dr com.apple.quarantine <the unzipped .app>`.
+**iOS simulator:** an arm64 simulator build, so it needs Xcode with an iOS simulator runtime on an Apple silicon Mac. Unzip and install it on a booted simulator with `xcrun simctl install booted <the unzipped .app>`.
+
+## Install and use it in Rust
 
 ```toml
-# Cargo.toml
 [dependencies]
-nsh-secure-storage = "0.1.0"
+nsh-secure-storage = "0.1"
 ```
 
 ```rust
-// src/lib.rs
-use nsh_secure_storage::{SecureStorage, SecureStorageError, SecureStorageOptions};
+use nsh_secure_storage::{ReadOptions, SecureStorage, SecureStorageError, SecureStorageOptions, WriteOptions};
 
 /// Stores `token` in the platform's secret store.
 pub async fn save_token(token: &str) -> Result<(), SecureStorageError> {
     let store = SecureStorage::new(SecureStorageOptions::default());
-    store.write("token", Some(token), &Default::default()).await
+    store.write("token", Some(token), &WriteOptions::default()).await
 }
 
 /// Reads the token back; `None` when nothing is stored.
 pub async fn load_token() -> Result<Option<String>, SecureStorageError> {
     let store = SecureStorage::new(SecureStorageOptions::default());
-    Ok(store.read("token", &Default::default()).await?.map(|v| v.to_string()))
+    Ok(store
+        .read("token", &ReadOptions::default())
+        .await?
+        .map(|value| value.to_string()))
 }
 ```
 
-Every operation takes the store by value and is `async`. A `None` value deletes the key.
+Every operation takes the store by value and is `async`. `None` as the value deletes the key. A store is `Copy`; make one per secret store and keep it.
 
-### Rust with TSX
+## Install and use it in TSX
 
-After `nsh add nsh-secure-storage` an app can use the store from TSX. So can one that has a checkout of the crate under `"rust"` in `nsh.json`. In that case the TypeScript side is the `nsh-secure-storage` package in `packages/nsh-secure-storage`, linked into `node_modules`.
+After `nsh add nsh-secure-storage`, import the store and a backend by name. From a local checkout instead, add a path dependency in the app's `nsh.json`:
 
 ```json
 {
-  "name": "consumer-ts",
-  "id": "dev.example.consumer-ts",
+  "name": "My app",
+  "id": "com.example.app",
   "version": "0.1.0",
   "build": 1,
-  "rust": "../secure-storage/crates/nsh-secure-storage"
+  "entry": "App.tsx",
+  "dependencies": {
+    "nsh-secure-storage": { "path": "path/to/secure-storage" }
+  }
 }
 ```
 
 ```tsx
-// App.tsx
-import { mount, Text, View } from "nsh";
-import { SecureStorage, useSecureValue } from "nsh-secure-storage";
+import { SecureStorage } from "nsh-secure-storage";
 import { rustBackend } from "nsh-secure-storage/rust";
 
-const storage = new SecureStorage({ backend: rustBackend, iOptions: { accessibility: "firstUnlockThisDevice" } });
-
-function App() {
-  const token = useSecureValue("token", { storage });
-  return (
-    <View class="flex-1 p-4">
-      <Text>{`token ${token.state()}`}</Text>
-    </View>
-  );
-}
-
-mount(App);
+const storage = new SecureStorage({ backend: rustBackend });
+await storage.write({ key: "token", value: "the value" });
+const token = await storage.read({ key: "token" });
 ```
 
-`nsh-secure-storage/native` is the crate's own module, which `nsh-secure-storage/rust` wraps. Import `nsh-secure-storage/rust` only from an app that lists the crate: otherwise the bundle fails, which is the point of keeping it a separate import.
-
-### Signed TSX
-
-A signed package has no Rust crate. It reaches the store of the app that embeds it, through the host's `secureStorage.*` handlers, which need the `host` capability:
-
-```json
-{
-  "name": "consumer-signed",
-  "id": "dev.example.consumer-signed",
-  "version": "0.1.0",
-  "build": 1,
-  "capabilities": { "host": ["secureStorage.*"] }
-}
-```
-
-```tsx
-// App.tsx
-import { host, mount, Text, View } from "nsh";
-import { SecureStorage, useSecureValue } from "nsh-secure-storage";
-import { hostBackend } from "nsh-secure-storage/host";
-
-const storage = new SecureStorage({ backend: hostBackend, iOptions: { accountName: "consumer-signed" } });
-
-function App() {
-  const remembered = useSecureValue("remembered", { storage });
-  return (
-    <View class="flex-1 p-4">
-      <Text>{host.available() ? "embedded" : "standalone"}</Text>
-      <Text>{`remembered ${remembered.state()}`}</Text>
-    </View>
-  );
-}
-
-mount(App);
-```
-
-The embedding app registers the handlers. On iOS, with `NativeShell`:
-
-```swift
-import NativeShell
-
-@MainActor
-func registerSecureStorage(_ app: NshAppView) {
-    for name in SecureStorageHost.names {
-        app.handle(name) { data in try SecureStorageHost.handle(name, data: data) }
-    }
-}
-```
-
-On Android, with `NshView`:
-
-```kotlin
-import com.longbridge.nsh.NshView
-import dev.nsh.securestorage.SecureStorageHost
-import dev.nsh.securestorage.SecureStorageHostException
-
-fun registerSecureStorage(nsh: NshView, host: SecureStorageHost) {
-    for (name in SecureStorageHost.NAMES) {
-        nsh.handle(name) { data, reply ->
-            try {
-                reply.resolve(host.handle(name, data))
-            } catch (error: SecureStorageHostException) {
-                reply.reject(error.message)
-            }
-        }
-    }
-}
-```
-
-The two host files are `native/ios/SecureStorageHost.swift` and `native/android/SecureStorageHost.kt`. The Swift sample typechecked against `NshAppView`'s `handle` signatures and the Kotlin sample compiled against NSH's own `NshView` sources, both at 0.4.0. The `handle(name, ...)` signatures are unchanged in the 0.8.0 sources (`crates/nsh-platform-ios/swift/NativeShell.swift`, `crates/nsh-platform-android/java/com/longbridge/nsh/NshView.java`); that was checked by reading, not by recompiling. Neither has run inside a host app yet.
-
-## TypeScript API
-
-```ts
-new SecureStorage({ backend, iOptions?, mOptions?, aOptions?, lOptions?, wOptions?, webOptions? })
-SecureStorage.memory(initialValues?)
-```
-
-| Method | Result |
-|---|---|
-| `write({ key, value })` | Stores `value`. A `null` value deletes the key. |
-| `read({ key })` | The value, or `null`. |
-| `containsKey({ key })` | Whether a value is stored. |
-| `delete({ key })` | Removes the key. An absent key is not an error. |
-| `readAll()` | Every entry, in key order, as `{ key, value }`. |
-| `deleteAll()` | Removes every key. Listeners of removed keys hear `null`. |
-| `registerListener({ key, listener })` | Calls `listener` after each write or delete of `key` through this handle. Returns the stop function. |
-| `unregisterListener`, `unregisterAllListenersForKey`, `unregisterAllListeners` | Ends listeners. |
-| `listenerCount(key?)` | How many listeners are registered. |
-| `isCupertinoProtectedDataAvailable()` | Whether iOS protected data is readable now. |
-| `onCupertinoProtectedDataAvailabilityChanged(listener)` | Calls `listener` when that changes. Returns the stop function. |
-| `useSecureValue(key, { storage })` | A reactive read: `value()`, `state()`, `error()`, `refresh()`. |
-
-Every method rejects with a `SecureStorageError` whose `code` is one of the `ERR_SECURE_STORAGE_*` codes below. The message names the key, never a value.
-
-| Code | Meaning |
-|---|---|
-| `ERR_SECURE_STORAGE_LOCKED` | The store is locked. Retry after unlock. |
-| `ERR_SECURE_STORAGE_NOT_AVAILABLE` | The platform cannot do this here. |
-| `ERR_SECURE_STORAGE_KEY_INVALIDATED` | The key for the data was invalidated. |
-| `ERR_SECURE_STORAGE_CORRUPT` | The stored data cannot be decoded or failed its integrity check. |
-| `ERR_SECURE_STORAGE_AUTH_CANCELLED`, `ERR_SECURE_STORAGE_AUTH_FAILED` | The user cancelled, or authentication failed. |
-| `ERR_SECURE_STORAGE_MISSING_ENTITLEMENT` | The app is not signed with the keychain access group it asks for. |
-| `ERR_SECURE_STORAGE_INVALID_KEY` | The key is empty or contains a NUL character. |
-| `ERR_SECURE_STORAGE_BACKEND` | The platform's store failed. |
-
-A refused host capability passes through as `ERR_ACCESS_DENIED`.
-
-### Reactive reads
-
-`useSecureValue` follows the writes made through the same `SecureStorage` handle. A binding that reads one key runs again only when that key changes. A read that was overtaken by a write or a `refresh()` drops its answer, so a slow read never overwrites a newer write.
+`SecureStorage.memory()` is the store for tests. `examples/demo` is a complete app, `examples/tsx-app` holds the TSX test app, and `examples/rust-app` holds the Rust example and headless test.
 
 ## Backends
 
@@ -196,7 +107,7 @@ Each backend is chosen by an explicit import, so a bundle never pulls in a platf
 
 | Import | Backend | Use it for |
 |---|---|---|
-| `nsh-secure-storage/rust` | The crate's store (`nsh-secure-storage/native`) | Apps that list the crate under `"rust"` |
+| `nsh-secure-storage/rust` | The crate's store, through its `#[native_module]` | Apps that list the crate under `"rust"` |
 | `nsh-secure-storage/host` | The embedding app's `secureStorage.*` handlers | Signed TSX packages with no crate |
 | `nsh-secure-storage/memory` | Memory, with `memoryBackend({ initialValues, readDelayMs })` | Tests, and data that should not persist |
 | `nsh-secure-storage` | `SecureStorage.memory()` | The same memory store, with no extra import |
@@ -216,42 +127,73 @@ The host protocol, for anyone who writes a host in another language. Each call c
 
 A host rejects with a message that starts with the code, as `ERR_SECURE_STORAGE_LOCKED: text`. The TypeScript side keeps the code and drops the text.
 
-## Platforms
+## Error codes
+
+Every promise rejects with a `SecureStorageError` whose `code` is one of:
+
+| Code | Meaning |
+|---|---|
+| `ERR_SECURE_STORAGE_LOCKED` | The store is locked. Unlock the device and retry. |
+| `ERR_SECURE_STORAGE_NOT_AVAILABLE` | The platform cannot do this here. |
+| `ERR_SECURE_STORAGE_KEY_INVALIDATED` | The key for the data was invalidated. |
+| `ERR_SECURE_STORAGE_KEY_MISSING` | The data's key is missing; the data was kept. |
+| `ERR_SECURE_STORAGE_CORRUPT` | The data cannot be decoded or failed its integrity check. |
+| `ERR_SECURE_STORAGE_AUTH_CANCELLED`, `ERR_SECURE_STORAGE_AUTH_FAILED` | The user cancelled, or authentication failed. |
+| `ERR_SECURE_STORAGE_MISSING_ENTITLEMENT` | The app lacks the keychain access group it asks for. |
+| `ERR_SECURE_STORAGE_INVALID_KEY` | The key is empty or contains a NUL character. |
+| `ERR_SECURE_STORAGE_BACKEND` | The platform's store failed. |
+
+A refused host capability passes through as `ERR_ACCESS_DENIED`.
+
+## Platform support
 
 | Platform | Store | State |
 |---|---|---|
-| macOS | Keychain, through the Apple backend | Built. The crate's Apple tests and a 1 MiB round trip on a file keychain pass. Saving through the TSX runner fails on a throwaway file keychain; the cause is open (see `docs/platforms.md`). |
-| iOS | Keychain, through the Apple backend | Builds for the iOS simulator (`cargo check`). Not run on a device or simulator here. |
+| macOS | Keychain, through the Apple backend | Built and tested on a throwaway file keychain, including a 1 MiB round trip. |
+| iOS | Keychain, through the Apple backend | Builds for the iOS simulator. Not run on a device or simulator here. |
 | iOS embedding | `native/ios/SecureStorageHost.swift` | Typechecked against the iOS SDK. Not run in a host app. |
-| Android embedding | `native/android/SecureStorageHost.kt` | Compiled with the Kotlin 2 compiler against `android-37.0`. Not run on a device. |
-| Android | AndroidKeyStore, through the crate | Store logic tested on every host against a fake Keystore; Android target linted in CI. Biometric prompt rules are tested against a scripted prompt; the real `BiometricPrompt` has not been run on a device. |
+| Android | AndroidKeyStore and a `no_backup` file, through the crate | Store logic tested on every host against a fake Keystore; JNI code cross-checked for the Android target. Not run on a device. |
+| Android embedding | `native/android/SecureStorageHost.kt` | Compiled against `android-37.0`. Not run on a device. |
 | Linux | Secret Service, through the crate | Tested against a real gnome-keyring in CI: round trip, scoped `read_all` and `delete_all`, 1 MiB, locked and missing service. |
-| Windows | Credential Manager, through the crate | Tested against `keyring-core`'s mock store only. The real Credential Manager has not been run. |
+| Windows | Credential Manager and an AES-GCM file, through the crate | Tested against `keyring-core`'s mock store. The real Credential Manager has not been run. |
 | Web | WebCrypto and IndexedDB, through the crate | Browser-tested for the basic calls and a reload. No real secret store: see `docs/platforms.md`. |
 
-See [`docs/platforms.md`](docs/platforms.md) for what each row protects and what survives uninstall, backup and transfer.
+See [`docs/platforms.md`](docs/platforms.md) for the details behind each row.
 
-### Crates reused, and why
+## What CI does, and what it does not
 
-The crate builds on `security-framework` for the Keychain. Apple's keyring crate uses the same library, but it cannot set the per-item label, comment, description or the prompt text that upstream's options need, so the Apple backend is ours. `zeroize` keeps values out of memory after use. Windows and Linux are built on `keyring-core` (`windows-native-keyring-store` and `zbus-secret-service-keyring-store`), with the store behind the same `Backend` trait. Windows keeps only an AES key in Credential Manager and the values in an AES-GCM file, because Credential Manager limits value size. Android uses its own JNI backend, because `android-native-keyring-store` keeps data in SharedPreferences, which Auto Backup includes. The decisions are recorded in [`docs/decisions.md`](docs/decisions.md).
+CI runs on every push to `master`, on pull requests, and on a manual dispatch:
 
-## What we learned from upstream
+- **Format**: `cargo fmt --all -- --check` for the root crate and `examples/rust-app`.
+- **Rust** on Linux, macOS and Windows: Clippy with `-D warnings` over all targets, and the test suite. On Linux the suite runs under gnome-keyring with the real Secret Service tests.
+- **Package**: `scripts/publish-crates.sh verify` and `scripts/check-nsh-add.sh`, which installs the packaged `.crate` into a fresh TSX app with `nsh add --path` and checks all four exports.
+- **Cross-check** for iOS, the iOS simulator, Android and wasm: Clippy for each target.
+- **TypeScript**: `nsh check`, `nsh build` with no warnings, and `nsh test` in `examples/tsx-app`, plus `nsh check` in `examples/demo`.
+- **iOS keychain**: the crate's `tests/ios_keychain.rs` runs on a booted simulator with a throwaway entitlement.
+- **Android dex**: `native/android/build-dex.sh` rebuilds `classes.dex`, and the job fails if it differs from the checked-in file.
+- **macOS runner**: `nsh test` on `tools/keychain-app` saves, reads and removes a value through the Rust backend in a throwaway file keychain.
+- **Demo**, on `master` only (or a manual dispatch with `demo: true`): `examples/demo` is packaged for macOS, Linux and Windows (x86_64 and arm64), the iOS simulator, Android and web, and the `latest` release is replaced with those nine builds. The Android build's libraries are checked for 16 KB page alignment.
+- **Pages**, on `master` only: the demo's web build is deployed to GitHub Pages.
 
-Upstream's issues and pull requests were all read and sorted into clusters: [`docs/upstream-triage.md`](docs/upstream-triage.md). The points that shaped this library:
+No bridge has run on a real device, browser or desktop session in CI: runtime behavior of the platform bridges stays unverified on real hardware. [`docs/platforms.md`](docs/platforms.md) tracks the evidence.
 
-- Writes wait for the earlier ones, and a read sees the latest finished write. A slow read never overwrites a newer write.
-- A failed lookup never replaces or deletes a key. Only an explicit, permanent signal may lead to data loss, and only when the caller opts in with `resetOnError`. It defaults to `false`, unlike upstream, because silently losing a user's data is worse than reporting an error.
-- A value never appears in an error, a log or a `Debug` output.
-- Missing keys read as `null` and deleting an absent key succeeds. An empty string is a value, not an absence.
-- Errors carry a stable `code`, so apps can match them.
+## Layout
 
-## Developing
+- `src/`: the Rust crate and native module.
+- `tsx/`: the TypeScript module.
+- `tests/`: Rust integration tests.
+- `examples/demo/`: the user-facing TSX demo, packaged for all nine targets.
+- `examples/tsx-app/`: the TSX test app and `nsh test` suite.
+- `examples/rust-app/`: the Rust example and `Headless` test.
+- `tools/keychain-app/`: the macOS keychain test harness.
+- `tools/web-app/`: the browser test harness.
+- `native/`: the iOS and Android embedding hosts, and the biometric dex source.
+- `docs/`: the brief, goals, parity, decisions and platform notes.
 
-```sh
-cd packages/nsh-secure-storage
-nsh check
-nsh build
-nsh test
-```
+## Development
 
-The macOS keychain tests use a throwaway file keychain in a temp folder and turn keychain interaction off for the whole test process. They never open the login keychain, and no test opens a system dialog.
+Nothing builds on a developer's machine. Compile, test and package in CI, and read the results with `gh run`. `cargo fmt` is the only local command the repo expects.
+
+## License
+
+MIT, as in [LICENSE](LICENSE).

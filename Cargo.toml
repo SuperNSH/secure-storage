@@ -1,10 +1,108 @@
-[workspace]
-members = ["crates/nsh-secure-storage"]
-resolver = "3"
-
-[workspace.package]
+[package]
+name = "nsh-secure-storage"
+description = "Secure key-value storage for Native Shell apps, backed by each platform's own secret store"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/SuperNSH/secure-storage"
 authors = ["hmziqrs"]
+readme = "README.md"
+keywords = ["nshm", "nsh", "secure-storage", "keychain", "secrets"]
+include = [
+    "/Cargo.toml",
+    "/LICENSE",
+    "/README.md",
+    "/nsh.json",
+    "/src/**",
+    "/tsx/**",
+    "/android/**",
+]
+
+[workspace]
+exclude = ["examples"]
+resolver = "3"
+
+[lib]
+name = "nsh_secure_storage"
+path = "src/lib.rs"
+
+[dependencies]
+nsh-core = "0.8.1"
+tokio = { version = "1.54.1", default-features = false, features = ["sync"] }
+zeroize = "1.9.1"
+
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+security-framework = "3.7.0"
+security-framework-sys = "2.17.0"
+core-foundation = "0.10.1"
+core-foundation-sys = "0.8.7"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6.5"
+objc2-foundation = "0.3.2"
+objc2-ui-kit = "0.3.2"
+block2 = "0.6.2"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22.4"
+libc = "0.2.191"
+base64 = "0.23.1"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.129"
+wasm-bindgen-futures = "0.4.79"
+js-sys = "0.3.106"
+web-sys = { version = "0.3.106", features = [
+    "AesGcmParams",
+    "AesKeyGenParams",
+    "Crypto",
+    "CryptoKey",
+    "DomException",
+    "DomStringList",
+    "Event",
+    "IdbDatabase",
+    "IdbFactory",
+    "IdbKeyRange",
+    "IdbObjectStore",
+    "IdbOpenDbRequest",
+    "IdbRequest",
+    "IdbTransaction",
+    "IdbTransactionMode",
+    "IdbVersionChangeEvent",
+    "SubtleCrypto",
+    "Window",
+    "console",
+] }
+
+[dev-dependencies]
+nsh-engine = { version = "0.8.1", default-features = false }
+nsh-testing = { version = "0.8.1", default-features = false }
+tokio = { version = "1.54.1", default-features = false, features = ["rt"] }
+aes-gcm = "0.11.1"
+base64 = "0.23.1"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+aes-gcm = "0.11.1"
+base64 = "0.23.1"
+getrandom = "0.4.3"
+keyring-core = "1.0.1"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11.1"
+
+[target.'cfg(windows)'.dependencies]
+windows-native-keyring-store = "1.1.0"
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+secret-service = "5.2.0"
+zbus = "5.19.0"
+zbus-secret-service-keyring-store = { version = "1.0.1", default-features = false, features = ["rt-async-io-crypto-rust"] }

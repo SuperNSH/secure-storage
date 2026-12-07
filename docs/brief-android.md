@@ -1,6 +1,6 @@
 # Brief: Android backend
 
-Read `docs/brief-common.md`, `docs/decisions.md`, `crates/nsh-secure-storage/src/backend.rs` and `src/apple/mod.rs` first, then R2, R3, R4, R5, R6, R9, R10, R11, R14 to R18, R22, R26, R27, R31, R32 in `docs/requirements.md`, and upstream's `lib/options/android_options.dart`. You own `crates/nsh-secure-storage/src/android/**`, `tests/android*.rs`, `native/android/**`, and small additions to `src/lib.rs`, `src/options.rs`, `Cargo.toml`, and a section of `docs/decisions.md`.
+Read `docs/brief-common.md`, `docs/decisions.md`, `src/backend.rs` and `src/apple/mod.rs` first, then R2, R3, R4, R5, R6, R9, R10, R11, R14 to R18, R22, R26, R27, R31, R32 in `docs/requirements.md`, and upstream's `lib/options/android_options.dart`. You own `src/android/**`, `tests/android*.rs`, `native/android/**`, and small additions to `src/lib.rs`, `src/options.rs`, `Cargo.toml`, and a section of `docs/decisions.md`.
 
 ## Design, already decided
 

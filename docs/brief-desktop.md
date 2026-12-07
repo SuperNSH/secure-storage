@@ -1,6 +1,6 @@
 # Brief: Windows and Linux backends
 
-Read `docs/brief-common.md`, `docs/decisions.md` and `crates/nsh-secure-storage/src/backend.rs` first, then R2, R7, R8, R10, R11, R14 to R20, R26, R31 in `docs/requirements.md`, and upstream's Windows and Linux plugins for behavior. You own `src/windows/**`, `src/linux/**`, `src/keyring_store.rs` if you add it, `tests/windows*.rs`, `tests/linux*.rs`, and small additions to `src/lib.rs`, `src/options.rs`, `Cargo.toml`, and a section of `docs/decisions.md`.
+Read `docs/brief-common.md`, `docs/decisions.md` and `src/backend.rs` first, then R2, R7, R8, R10, R11, R14 to R20, R26, R31 in `docs/requirements.md`, and upstream's Windows and Linux plugins for behavior. You own `src/windows/**`, `src/linux/**`, `src/keyring_store.rs` if you add it, `tests/windows*.rs`, `tests/linux*.rs`, and small additions to `src/lib.rs`, `src/options.rs`, `Cargo.toml`, and a section of `docs/decisions.md`.
 
 ## Design, already decided
 

@@ -3,15 +3,29 @@
 Hard rules for humans and coding agents in this repo.
 
 - This library stores secrets. Never log a value, never put one in an error, and never write one to disk unencrypted.
-- Comments are 1-2 lines and state a non-obvious constraint. Never narrate the next line.
+- Never build, test or run emulators or simulators on a developer's machine. GitHub Actions compiles and tests everything. Commit, push, and read the results with `gh run`.
+- The main branch is `master`.
+- Commit small changes with a short conventional message. No attribution lines.
+- Comments are 1-2 lines and state a non-obvious constraint.
 - Docs read like a competent human wrote them: direct, concrete, no marketing filler.
 - Dead code is deleted. No speculative abstractions.
-- Rust gates: `cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --all-features`.
-- TypeScript gates, from `packages/nsh-secure-storage`: `nsh check`, `nsh build`, `nsh test`.
+- Every behaviour change needs a test. A test is seen to fail once before it counts.
+- An operation resolves exactly once: success, a coded failure, or a cancel. It never hangs.
 - Keep the Rust and TypeScript versions' semantics the same. A behavior change lands in both, with a test in both.
 - Tests never touch the user's own keychain, keyring or credentials. They use the memory backend, a throwaway keychain, or a device made for testing.
-- Compile and test on GitHub Actions, not on a developer's machine. Push, then read the results with `gh run`.
-- The main branch is `master`.
+- Status claims in README and docs must match what CI runs. A claim with no passing run is unverified.
+
+## Gates
+
+Rust, from the repo root:
+
+```sh
+cargo fmt --all -- --check
+cargo clippy -p nsh-secure-storage --all-targets --all-features -- -D warnings
+cargo test -p nsh-secure-storage --all-features
+```
+
+TypeScript, from `examples/tsx-app`: `nsh check`, `nsh build`, `nsh test`. The demo, from `examples/demo`: `nsh check`.
 
 ## Releasing
 

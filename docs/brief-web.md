@@ -1,6 +1,6 @@
 # Brief: web backend
 
-Read `docs/brief-common.md`, `docs/decisions.md` and `crates/nsh-secure-storage/src/backend.rs` first, then R1, R10, R11, R14 to R18, R23, R29, R30, R31 in `docs/requirements.md`, upstream's `flutter_secure_storage_web`, and `~/fo/.refs/nsh-v0.4.0/website/docs/web.md`. You own `src/web/**`, `tests/web*`, and small additions to `src/lib.rs`, `src/options.rs`, `Cargo.toml`, and a section of `docs/decisions.md`.
+Read `docs/brief-common.md`, `docs/decisions.md` and `src/backend.rs` first, then R1, R10, R11, R14 to R18, R23, R29, R30, R31 in `docs/requirements.md`, upstream's `flutter_secure_storage_web`, and `~/fo/.refs/nsh-v0.4.0/website/docs/web.md`. You own `src/web/**`, `tests/web*`, and small additions to `src/lib.rs`, `src/options.rs`, `Cargo.toml`, and a section of `docs/decisions.md`.
 
 ## Design, already decided
 

@@ -1,6 +1,6 @@
 import { open, test } from "nsh/test";
 
-const KEYCHAIN = "/Users/hmziq/fo/nsh-secure-storage/examples/demo-rs/.nsh/throwaway.keychain-db";
+const KEYCHAIN = "/tmp/nsh-secure-storage-throwaway.keychain-db";
 
 test("the Rust store saves, loads and removes a value in a file keychain", async () => {
   const app = await open("../App.tsx", { clock: {}, host: { params: { keychainPath: KEYCHAIN } } });

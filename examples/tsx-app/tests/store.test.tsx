@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { SecureStorage } from "../src";
+import { SecureStorage } from "nsh-secure-storage";
 
 const line = (texts: string[], prefix: string) => texts.find((t) => t.startsWith(prefix)) ?? "";
 

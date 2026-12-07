@@ -1,8 +1,12 @@
 {
-  "name": "Secure storage demo (Rust)",
-  "id": "dev.supernsh.securestorage.demors",
+  "name": "Secure storage keychain test",
+  "id": "dev.supernsh.securestorage.keychain",
   "version": "0.1.0",
   "build": 1,
-  "rust": "../../crates/nsh-secure-storage",
-  "capabilities": {}
+  "entry": "App.tsx",
+  "rust": "../..",
+  "capabilities": {},
+  "dependencies": {
+    "nsh-secure-storage": { "path": "../.." }
+  }
 }

@@ -1,7 +1,7 @@
 import { host, mount, signal, Text, View } from "nsh";
-import { hostBackend } from "./src/host";
-import { memoryBackend } from "./src/memory";
-import { SecureStorage, SecureStorageError, useSecureValue } from "./src";
+import { SecureStorage, SecureStorageError, useSecureValue } from "nsh-secure-storage";
+import { hostBackend } from "nsh-secure-storage/host";
+import { memoryBackend } from "nsh-secure-storage/memory";
 
 const storage = host.available()
   ? new SecureStorage({ backend: hostBackend, iOptions: { accountName: "nsh-secure-storage-demo" } })

@@ -3,7 +3,7 @@
   "id": "dev.supernsh.securestorage.webtests",
   "version": "0.1.0",
   "build": 1,
-  "rust": "../../crates/nsh-secure-storage",
+  "rust": "../..",
   "capabilities": {
     "host": [
       "page.reload"
@@ -12,5 +12,8 @@
   },
   "web": {
     "host": "./host.js"
+  },
+  "dependencies": {
+    "nsh-secure-storage": { "path": "../.." }
   }
 }

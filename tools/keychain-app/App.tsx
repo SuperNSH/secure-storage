@@ -1,6 +1,6 @@
 import { host, mount, signal, Text, View } from "nsh";
-import { SecureStorage, SecureStorageError, useSecureValue } from "../../packages/nsh-secure-storage/src";
-import { rustBackend } from "../../packages/nsh-secure-storage/src/rust";
+import { SecureStorage, SecureStorageError, useSecureValue } from "nsh-secure-storage";
+import { rustBackend } from "nsh-secure-storage/rust";
 
 const keychainPath = typeof host.params?.keychainPath === "string" ? host.params.keychainPath : undefined;
 

@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { asStorageError, checkKey, storageError } from "../src/errors";
+import { asStorageError, checkKey, storageError } from "nsh-secure-storage";
 
 test("a host's coded message keeps its code and drops its text", () => {
   const mapped = asStorageError({

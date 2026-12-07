@@ -9,6 +9,7 @@ use crate::{
 pub struct StoreOptions {
     pub account_name: Option<String>,
     pub group_id: Option<String>,
+    pub reset_on_error: Option<bool>,
     pub accessibility: Option<String>,
     pub synchronizable: Option<bool>,
     pub access_control_flags: Option<Vec<String>>,
@@ -173,6 +174,9 @@ fn to_store_options(options: &StoreOptions) -> Result<SecureStorageOptions, Stri
     }
     store.platform.ios.apple = apple.clone();
     store.platform.macos.apple = apple;
+    if let Some(reset) = options.reset_on_error {
+        store.platform.android.reset_on_error = reset;
+    }
     let mac = &mut store.platform.macos;
     if let Some(uses) = options.uses_data_protection_keychain {
         mac.uses_data_protection_keychain = uses;
@@ -190,11 +194,13 @@ mod tests {
         let options = StoreOptions {
             account_name: Some("demo".to_owned()),
             accessibility: Some("firstUnlock".to_owned()),
+            reset_on_error: Some(true),
             ..StoreOptions::default()
         };
         let store = to_store_options(&options).expect("the options are valid");
         assert_eq!(store.platform.ios.apple.account_name, "demo");
         assert_eq!(store.platform.macos.apple.account_name, "demo");
+        assert!(store.platform.android.reset_on_error);
         assert_eq!(
             store.platform.ios.apple.accessibility,
             KeychainAccessibility::FirstUnlock

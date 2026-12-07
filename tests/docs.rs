@@ -2,7 +2,7 @@ use std::path::Path;
 
 #[test]
 fn docs_platform_table_covers_every_platform() {
-    let decisions = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/decisions.md");
+    let decisions = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/decisions.md");
     let text = std::fs::read_to_string(&decisions).expect("docs/decisions.md is readable");
     let section = text
         .split("## What each platform protects, and what survives")

@@ -10,7 +10,13 @@ export {
   type WebOptions,
   type WindowsOptions,
 } from "./options";
-export { SecureStorageError, type SecureStorageErrorCode } from "./errors";
+export {
+  asStorageError,
+  checkKey,
+  SecureStorageError,
+  storageError,
+  type SecureStorageErrorCode,
+} from "./errors";
 export { type MemoryOptions } from "./memory";
 export { SecureStorage, type SecureStorageConfig, type ValueListener } from "./store";
 export {

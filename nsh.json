@@ -1,5 +1,5 @@
 {
-  "nsh": ">=0.8.0",
+  "nsh": ">=0.8.1",
   "exports": {
     "nsh-secure-storage": "tsx/index.ts",
     "nsh-secure-storage/host": "tsx/host.ts",

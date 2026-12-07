@@ -1,11 +1,15 @@
 name: CI
 
-
 on:
   push:
     branches: [master]
   pull_request:
   workflow_dispatch:
+    inputs:
+      demo:
+        description: "Also package the demo for every platform, without publishing it"
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -17,7 +21,8 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
-  LINUX_PACKAGES: dbus dbus-user-session gnome-keyring libgtk-4-dev libwebkitgtk-6.0-dev clang llvm
+  NSH_VERSION: v0.8.1
+  LINUX_PACKAGES: dbus dbus-user-session gnome-keyring libgtk-4-dev libwebkitgtk-6.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev clang llvm
 
 jobs:
   format:
@@ -30,6 +35,8 @@ jobs:
           toolchain: stable
           components: rustfmt
       - run: cargo fmt --all -- --check
+      - working-directory: examples/rust-app
+        run: cargo fmt --check
 
   rust:
     name: rust (${{ matrix.os }})
@@ -47,7 +54,7 @@ jobs:
           components: clippy
       - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
         with:
-          version: v2.0.0
+          version: v2.1.1
           cache-dir: ${{ runner.temp }}/kache
           manifest-key: rust-${{ matrix.os }}
           cache-key-prefix: kache-rust-${{ matrix.os }}
@@ -60,9 +67,14 @@ jobs:
       - name: Test
         if: runner.os != 'Linux'
         run: cargo test -p nsh-secure-storage --all-features --no-fail-fast
-      - name: Test
+      - name: Test against a real Secret Service
         if: runner.os == 'Linux'
         run: sh tools/linux-test/entrypoint.sh "timeout 600 cargo test -p nsh-secure-storage --all-features --no-fail-fast -- --skip linux_secret_service_locked_keyring" "timeout 300 cargo test -p nsh-secure-storage --all-features --test linux_locked_keyring"
+      - name: The Rust example, checked and tested
+        working-directory: examples/rust-app
+        run: |
+          cargo clippy --all-targets -- -D warnings
+          cargo test
 
   package:
     runs-on: ubuntu-latest
@@ -72,12 +84,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: stable
+      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
+        with:
+          version: v2.1.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: package
+          cache-key-prefix: kache-package
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
+          pr-comment: false
       - name: Install Linux packages
         run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
       - run: scripts/publish-crates.sh verify
-      - name: Install NSH v0.8.0
-        env:
-          NSH_VERSION: v0.8.0
+      - name: Install NSH
         run: |
           curl -fsSL https://nsh.dev/install.sh | sh
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
@@ -105,7 +123,7 @@ jobs:
           targets: ${{ matrix.target }}
       - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
         with:
-          version: v2.0.0
+          version: v2.1.1
           cache-dir: ${{ runner.temp }}/kache
           manifest-key: check-${{ matrix.target }}
           cache-key-prefix: kache-check-${{ matrix.target }}
@@ -120,6 +138,40 @@ jobs:
           echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$bin/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
       - run: cargo clippy -p nsh-secure-storage --target ${{ matrix.target }} --all-features -- -D warnings
 
+  typescript:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: stable
+      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
+        with:
+          version: v2.1.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: typescript
+          cache-key-prefix: kache-typescript
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
+          pr-comment: false
+      - name: Install Linux packages
+        run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
+      - name: Install NSH
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Check, build and test the TSX example
+        working-directory: examples/tsx-app
+        run: |
+          nsh check
+          nsh build 2>&1 | tee build.log
+          ! grep -i warn build.log | grep -v 'without a doc comment'
+          nsh test
+      - name: Check the demo
+        working-directory: examples/demo
+        run: nsh check
+
   ios-keychain:
     runs-on: macos-latest
     timeout-minutes: 45
@@ -131,7 +183,7 @@ jobs:
           targets: aarch64-apple-ios-sim
       - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
         with:
-          version: v2.0.0
+          version: v2.1.1
           cache-dir: ${{ runner.temp }}/kache
           manifest-key: ios-keychain
           cache-key-prefix: kache-ios-keychain
@@ -163,7 +215,7 @@ jobs:
         run: cmp "$RUNNER_TEMP/classes.dex" native/android/classes.dex
 
   macos-runner:
-    name: runner test (macos, demo-rs)
+    name: runner test (macos, keychain app)
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -172,14 +224,12 @@ jobs:
         with:
           toolchain: stable
       - name: Install NSH
-        env:
-          NSH_VERSION: v0.8.0
         run: |
           curl -fsSL https://nsh.dev/install.sh | sh
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Test
-        working-directory: examples/demo-rs
+        working-directory: tools/keychain-app
         run: |
           mkdir -p .nsh
           security create-keychain -p "" "$PWD/.nsh/throwaway.keychain-db"
@@ -187,54 +237,25 @@ jobs:
           sed -i '' "s|^const KEYCHAIN = .*|const KEYCHAIN = \"$PWD/.nsh/throwaway.keychain-db\";|" tests/keychain.test.tsx
           timeout 2400 nsh test 2>&1 | tee test.log
 
-  typescript:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - name: Install NSH
-        if: runner.os != 'Windows'
-        env:
-          NSH_VERSION: v0.8.0
-        run: |
-          curl -fsSL https://nsh.dev/install.sh | sh
-          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - name: Install NSH
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          NSH_VERSION: v0.8.0
-        run: |
-          irm https://nsh.dev/install.ps1 | iex
-          "$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
-      - name: Check, build and test
-        working-directory: packages/nsh-secure-storage
-        run: |
-          nsh check
-          nsh build 2>&1 | tee build.log
-          ! grep -i warn build.log | grep -v 'without a doc comment'
-          nsh test
-
   demo:
     name: demo (${{ matrix.name }})
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/master') || inputs.demo
     needs: [format, rust, typescript, android-dex]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-latest, target: macos, name: macos-arm64, example: demo-rs }
-          - { os: macos-15-intel, target: macos, name: macos-x86_64, example: demo-rs }
-          - { os: ubuntu-latest, target: linux, name: linux-x86_64, example: demo-rs }
-          - { os: ubuntu-24.04-arm, target: linux, name: linux-arm64, example: demo-rs }
-          - { os: windows-latest, target: windows, name: windows-x86_64, example: demo-rs }
-          - { os: windows-11-arm, target: windows, name: windows-arm64, example: demo-rs }
-          - { os: macos-latest, target: ios-simulator, name: ios-simulator, example: demo-rs }
-          - { os: ubuntu-latest, target: android, name: android, example: demo-rs }
-          - { os: ubuntu-latest, target: web, name: web, example: demo-ts }
+          - { os: macos-latest, target: macos, name: macos-arm64 }
+          - { os: macos-15-intel, target: macos, name: macos-x86_64 }
+          - { os: ubuntu-latest, target: linux, name: linux-x86_64 }
+          - { os: ubuntu-24.04-arm, target: linux, name: linux-arm64 }
+          - { os: windows-latest, target: windows, name: windows-x86_64 }
+          - { os: windows-11-arm, target: windows, name: windows-arm64 }
+          - { os: macos-latest, target: ios-simulator, name: ios-simulator }
+          - { os: ubuntu-latest, target: android, name: android }
+          - { os: ubuntu-latest, target: web, name: web }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
@@ -243,7 +264,7 @@ jobs:
           targets: ${{ matrix.target == 'android' && 'aarch64-linux-android' || matrix.target == 'web' && 'wasm32-unknown-unknown' || matrix.target == 'ios-simulator' && 'aarch64-apple-ios-sim' || '' }}
       - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
         with:
-          version: v2.0.0
+          version: v2.1.1
           cache-dir: ${{ runner.temp }}/kache
           manifest-key: demo-${{ matrix.name }}
           cache-key-prefix: kache-demo-${{ matrix.name }}
@@ -256,11 +277,9 @@ jobs:
           tool: wasm-bindgen@0.2.129
       - name: Install Linux packages
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+        run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
       - name: Install NSH
         if: runner.os != 'Windows'
-        env:
-          NSH_VERSION: v0.8.0
         run: |
           curl -fsSL https://nsh.dev/install.sh | sh
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
@@ -268,25 +287,12 @@ jobs:
       - name: Install NSH
         if: runner.os == 'Windows'
         shell: pwsh
-        env:
-          NSH_VERSION: v0.8.0
         run: |
           irm https://nsh.dev/install.ps1 | iex
           "$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
-      - name: Build NSH's crates from the v0.8.0 source for the iOS package
-        if: matrix.target == 'ios-simulator'
-        run: |
-          git clone --quiet --depth 1 --branch v0.8.0 https://github.com/longbridge/nsh "$RUNNER_TEMP/nsh-src"
-          mkdir -p examples/demo-rs/.cargo
-          {
-            echo "[patch.crates-io]"
-            for crate in "$RUNNER_TEMP"/nsh-src/crates/nsh-*; do
-              echo "$(basename "$crate") = { path = \"$crate\" }"
-            done
-          } > examples/demo-rs/.cargo/config.toml
       - name: Package
         shell: bash
-        working-directory: examples/${{ matrix.example }}
+        working-directory: examples/demo
         run: |
           abi=""
           [ "${{ matrix.target }}" = android ] && abi="--abi arm64-v8a"
@@ -329,7 +335,7 @@ jobs:
 
   publish:
     name: publish the latest build
-    needs: demo
+    needs: [format, rust, package, cross-check, typescript, demo]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -341,6 +347,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
+          pattern: demo-*
           path: dist
           merge-multiple: true
       - name: Replace the latest release
@@ -348,6 +355,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
+          test "$(ls dist | wc -l)" -eq 9 || { echo "expected nine demo builds in dist:"; ls -la dist; exit 1; }
           gh release delete latest --repo "$REPO" --cleanup-tag --yes || true
           gh release create latest dist/* --repo "$REPO" --target "$GITHUB_SHA" --latest \
             --title "Latest build" \
@@ -355,7 +363,7 @@ jobs:
 
   pages:
     name: deploy the web demo to Pages
-    needs: demo
+    needs: [format, rust, package, cross-check, typescript, demo]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -364,7 +372,7 @@ jobs:
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
     concurrency:
       group: pages
       cancel-in-progress: true
@@ -380,6 +388,17 @@ jobs:
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: ${{ runner.temp }}/site
       - id: deployment
+        continue-on-error: true
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+      - if: steps.deployment.outcome == 'failure'
+        run: sleep 60
+      - id: retry
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}

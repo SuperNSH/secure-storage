@@ -137,6 +137,7 @@ Every promise rejects with a `SecureStorageError` whose `code` is one of:
 | `ERR_SECURE_STORAGE_NOT_AVAILABLE` | The platform cannot do this here. |
 | `ERR_SECURE_STORAGE_KEY_INVALIDATED` | The key for the data was invalidated. |
 | `ERR_SECURE_STORAGE_KEY_MISSING` | The data's key is missing; the data was kept. |
+| `ERR_SECURE_STORAGE_RESET_FAILED` | The key was invalidated and the store was reset, but the data still cannot be used. |
 | `ERR_SECURE_STORAGE_CORRUPT` | The data cannot be decoded or failed its integrity check. |
 | `ERR_SECURE_STORAGE_AUTH_CANCELLED`, `ERR_SECURE_STORAGE_AUTH_FAILED` | The user cancelled, or authentication failed. |
 | `ERR_SECURE_STORAGE_MISSING_ENTITLEMENT` | The app lacks the keychain access group it asks for. |
@@ -150,7 +151,7 @@ A refused host capability passes through as `ERR_ACCESS_DENIED`.
 | Platform | Store | State |
 |---|---|---|
 | macOS | Keychain, through the Apple backend | Built and tested on a throwaway file keychain, including a 1 MiB round trip. |
-| iOS | Keychain, through the Apple backend | Builds for the iOS simulator. Not run on a device or simulator here. |
+| iOS | Keychain, through the Apple backend | Run on a booted iOS simulator with a throwaway entitlement: the four `tests/ios_keychain.rs` tests cover write/update/delete, account-scoped `read_all`/`delete_all`, accessibility levels and a 1 MiB value. Not run on a device. |
 | iOS embedding | `native/ios/SecureStorageHost.swift` | Typechecked against the iOS SDK. Not run in a host app. |
 | Android | AndroidKeyStore and a `no_backup` file, through the crate | Store logic tested on every host against a fake Keystore; JNI code cross-checked for the Android target. Not run on a device. |
 | Android embedding | `native/android/SecureStorageHost.kt` | Compiled against `android-37.0`. Not run on a device. |
@@ -159,6 +160,8 @@ A refused host capability passes through as `ERR_ACCESS_DENIED`.
 | Web | WebCrypto and IndexedDB, through the crate | Browser-tested for the basic calls and a reload. No real secret store: see `docs/platforms.md`. |
 
 See [`docs/platforms.md`](docs/platforms.md) for the details behind each row.
+
+The crate declares the platform permissions its biometric options need: `USE_BIOMETRIC` on Android and `NSFaceIDUsageDescription` on iOS. An app can override the iOS wording under `ios.infoPlist` in its `nsh.json`.
 
 ## What CI does, and what it does not
 

@@ -9,6 +9,7 @@ use crate::{
 pub struct StoreOptions {
     pub account_name: Option<String>,
     pub group_id: Option<String>,
+    pub reset_on_error: Option<bool>,
     pub accessibility: Option<String>,
     pub synchronizable: Option<bool>,
     pub access_control_flags: Option<Vec<String>>,
@@ -127,7 +128,7 @@ fn into_js(error: SecureStorageError) -> JsError {
 
 fn to_store_options(options: &StoreOptions) -> Result<SecureStorageOptions, String> {
     let mut store = SecureStorageOptions::default();
-    let apple = &mut store.platform.macos.apple;
+    let mut apple = store.platform.macos.apple.clone();
     if let Some(name) = &options.account_name {
         apple.account_name = name.clone();
     }
@@ -171,10 +172,42 @@ fn to_store_options(options: &StoreOptions) -> Result<SecureStorageOptions, Stri
             other => return Err(format!("authenticationUI: unknown value {other:?}")),
         });
     }
+    store.platform.ios.apple = apple.clone();
+    store.platform.macos.apple = apple;
+    if let Some(reset) = options.reset_on_error {
+        store.platform.android.reset_on_error = reset;
+    }
     let mac = &mut store.platform.macos;
     if let Some(uses) = options.uses_data_protection_keychain {
         mac.uses_data_protection_keychain = uses;
     }
     mac.keychain_path = options.keychain_path.as_ref().map(Into::into);
     Ok(store)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_apple_options_reach_both_ios_and_macos() {
+        let options = StoreOptions {
+            account_name: Some("demo".to_owned()),
+            accessibility: Some("firstUnlock".to_owned()),
+            reset_on_error: Some(true),
+            ..StoreOptions::default()
+        };
+        let store = to_store_options(&options).expect("the options are valid");
+        assert_eq!(store.platform.ios.apple.account_name, "demo");
+        assert_eq!(store.platform.macos.apple.account_name, "demo");
+        assert!(store.platform.android.reset_on_error);
+        assert_eq!(
+            store.platform.ios.apple.accessibility,
+            KeychainAccessibility::FirstUnlock
+        );
+        assert_eq!(
+            store.platform.macos.apple.accessibility,
+            KeychainAccessibility::FirstUnlock
+        );
+    }
 }

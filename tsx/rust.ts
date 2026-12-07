@@ -19,6 +19,7 @@ function storeOptions(options: SecureStorageOptions): StoreOptions {
     result.usesDataProtectionKeychain = options.mOptions.usesDataProtectionKeychain;
   }
   if (options.mOptions?.keychainPath !== undefined) result.keychainPath = options.mOptions.keychainPath;
+  if (options.aOptions?.resetOnError !== undefined) result.resetOnError = options.aOptions.resetOnError;
   return result;
 }
 

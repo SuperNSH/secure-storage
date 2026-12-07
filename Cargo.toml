@@ -18,6 +18,12 @@ include = [
     "/android/**",
 ]
 
+[package.metadata.nsh.ios.infoPlist]
+NSFaceIDUsageDescription = "Access your saved secrets with Face ID."
+
+[package.metadata.nsh.android]
+permissions = ["USE_BIOMETRIC"]
+
 [workspace]
 exclude = ["examples"]
 resolver = "3"

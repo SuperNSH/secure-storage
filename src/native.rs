@@ -127,7 +127,7 @@ fn into_js(error: SecureStorageError) -> JsError {
 
 fn to_store_options(options: &StoreOptions) -> Result<SecureStorageOptions, String> {
     let mut store = SecureStorageOptions::default();
-    let apple = &mut store.platform.macos.apple;
+    let mut apple = store.platform.macos.apple.clone();
     if let Some(name) = &options.account_name {
         apple.account_name = name.clone();
     }
@@ -171,10 +171,37 @@ fn to_store_options(options: &StoreOptions) -> Result<SecureStorageOptions, Stri
             other => return Err(format!("authenticationUI: unknown value {other:?}")),
         });
     }
+    store.platform.ios.apple = apple.clone();
+    store.platform.macos.apple = apple;
     let mac = &mut store.platform.macos;
     if let Some(uses) = options.uses_data_protection_keychain {
         mac.uses_data_protection_keychain = uses;
     }
     mac.keychain_path = options.keychain_path.as_ref().map(Into::into);
     Ok(store)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_apple_options_reach_both_ios_and_macos() {
+        let options = StoreOptions {
+            account_name: Some("demo".to_owned()),
+            accessibility: Some("firstUnlock".to_owned()),
+            ..StoreOptions::default()
+        };
+        let store = to_store_options(&options).expect("the options are valid");
+        assert_eq!(store.platform.ios.apple.account_name, "demo");
+        assert_eq!(store.platform.macos.apple.account_name, "demo");
+        assert_eq!(
+            store.platform.ios.apple.accessibility,
+            KeychainAccessibility::FirstUnlock
+        );
+        assert_eq!(
+            store.platform.macos.apple.accessibility,
+            KeychainAccessibility::FirstUnlock
+        );
+    }
 }

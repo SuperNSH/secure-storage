@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.0] - 2026-12-09
 
 - Require NSH 0.9.0 and use the root package layout; the Rust crate name and the TSX imports are unchanged.
 - Export `asStorageError`, `checkKey` and `storageError` from `nsh-secure-storage`.
@@ -8,6 +8,7 @@
 - Apply the Rust backend's Apple options to iOS as well as macOS, and its Android `resetOnError` option through the TSX wrapper.
 - Declare `USE_BIOMETRIC` and a default `NSFaceIDUsageDescription` for the biometric options.
 - Refresh the checked-in Android biometric dex so the reproducibility check compares the current `d8` output.
+- CI run [48423140071](https://github.com/SuperNSH/secure-storage/actions/runs/48423140071) passed every Linux, Windows, Android and web job; with GitHub's macOS runners unavailable, the macOS and iOS jobs' commands passed locally on 2026-12-09.
 
 ## [0.1.0] - 2026-11-24
 

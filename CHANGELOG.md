@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.3.0] - 2026-12-18
+
+- Require NSH 0.10.0.
+
 ## [0.2.0] - 2026-12-09
 
 - Require NSH 0.9.0 and use the root package layout; the Rust crate name and the TSX imports are unchanged.

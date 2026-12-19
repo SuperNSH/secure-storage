@@ -16,7 +16,7 @@ use aes_gcm::{
 use zeroize::Zeroizing;
 
 use super::{
-    AndroidBackend, file,
+    AndroidBackend, context, file,
     keystore::{Keystore, Policy, Sealed, VaultError},
 };
 use crate::{
@@ -721,4 +721,26 @@ fn invalidated_biometric_key_reports_then_recovers_on_opt_in() {
     assert!(holds(h.s(), "a", Some("2")));
     assert_eq!(h.counts(), (2, 1));
     assert_eq!(h.prompts(), 4);
+}
+
+#[test]
+fn android_context_pointer_validation_rejects_null_and_panics() {
+    assert_eq!(
+        context::resolve(std::ptr::null_mut),
+        Err(VaultError::Failed)
+    );
+    assert_eq!(
+        context::resolve(|| panic!("uninitialized android context")),
+        Err(VaultError::Failed)
+    );
+
+    let mut slot = 1_u8;
+    let raw = (&raw mut slot).cast::<std::ffi::c_void>();
+    assert_eq!(context::resolve(|| raw).unwrap().as_ptr(), raw);
+}
+
+#[test]
+fn uninitialized_ndk_context_returns_failed_without_panicking() {
+    assert_eq!(context::vm_ptr(), Err(VaultError::Failed));
+    assert_eq!(context::context_ptr(), Err(VaultError::Failed));
 }

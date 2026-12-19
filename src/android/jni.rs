@@ -1,15 +1,17 @@
-use std::{ffi::c_void, path::PathBuf, sync::OnceLock};
+use std::path::PathBuf;
 
 use jni::{
     Env, JavaVM, jni_sig, jni_str,
     objects::{JByteArray, JObject, JValue},
-    sys::{jint, jsize},
+    refs::Cast,
+    sys::{jint, jobject, jsize},
 };
 use zeroize::Zeroizing;
 
-use super::keystore::{Keystore, Policy, Sealed, VaultError};
-
-type GetCreatedVms = unsafe extern "C" fn(*mut *mut jni::sys::JavaVM, jsize, *mut jsize) -> jint;
+use super::{
+    context,
+    keystore::{Keystore, Policy, Sealed, VaultError},
+};
 
 const PURPOSES: jint = 3;
 const ENCRYPT_MODE: jint = 1;
@@ -72,36 +74,9 @@ macro_rules! jtry {
 }
 
 fn vm() -> Result<JavaVM, VaultError> {
-    static RAW: OnceLock<usize> = OnceLock::new();
-    if let Some(raw) = RAW.get() {
-        // SAFETY: the pointer came from the runtime's own `JNI_GetCreatedJavaVMs`, and the VM lives as long as the process.
-        return Ok(unsafe { JavaVM::from_raw(*raw as *mut jni::sys::JavaVM) });
-    }
-    let raw = find_vm()?;
-    let _ = RAW.set(raw as usize);
-    // SAFETY: as above.
+    let raw = context::vm_ptr()?.as_ptr().cast::<jni::sys::JavaVM>();
+    // SAFETY: NSH initializes `ndk-context` with the process `JavaVM`, which lives for the process.
     Ok(unsafe { JavaVM::from_raw(raw) })
-}
-
-fn find_vm() -> Result<*mut jni::sys::JavaVM, VaultError> {
-    // SAFETY: `dlopen` and `dlsym` take valid C strings. The symbol is called with the signature
-    unsafe {
-        let library = libc::dlopen(c"libnativehelper.so".as_ptr(), libc::RTLD_NOW);
-        if library.is_null() {
-            return Err(VaultError::Failed);
-        }
-        let symbol = libc::dlsym(library, c"JNI_GetCreatedJavaVMs".as_ptr());
-        if symbol.is_null() {
-            return Err(VaultError::Failed);
-        }
-        let get: GetCreatedVms = std::mem::transmute::<*mut c_void, GetCreatedVms>(symbol);
-        let mut vm = std::ptr::null_mut();
-        let mut count: jsize = 0;
-        if get(&mut vm, 1, &mut count) != 0 || count < 1 || vm.is_null() {
-            return Err(VaultError::Failed);
-        }
-        Ok(vm)
-    }
 }
 
 fn attached<T>(body: impl FnOnce(&mut Env<'_>) -> Result<T, VaultError>) -> Result<T, VaultError> {
@@ -199,21 +174,16 @@ fn take_bytes(env: &mut Env<'_>, object: JObject<'_>) -> Result<Zeroizing<Vec<u8
     Ok(Zeroizing::new(bytes))
 }
 
-fn application<'local>(env: &mut Env<'local>) -> Result<JObject<'local>, VaultError> {
-    let application = jtry!(
-        env,
-        env.call_static_method(
-            jni_str!("android/app/ActivityThread"),
-            jni_str!("currentApplication"),
-            jni_sig!("()Landroid/app/Application;"),
-            &[],
-        )
-    );
-    let application = jtry!(env, application.l());
-    if application.is_null() {
+fn context<'local>(env: &mut Env<'local>) -> Result<JObject<'local>, VaultError> {
+    let raw: jobject = context::context_ptr()?.as_ptr().cast();
+    // SAFETY: NSH owns the live global ref held by `ndk-context`; `Cast` borrows it without
+    // taking ownership so `new_local_ref` creates a frame-scoped local ref and never deletes it.
+    let borrowed = unsafe { Cast::<JObject<'static>>::from_raw_unchecked(&raw) };
+    let local = jtry!(env, env.new_local_ref(borrowed));
+    if local.is_null() {
         return Err(VaultError::Failed);
     }
-    Ok(application)
+    Ok(local)
 }
 
 fn gate<'local>(env: &mut Env<'local>) -> Result<JObject<'local>, VaultError> {
@@ -284,11 +254,11 @@ pub(crate) struct Jni;
 impl Keystore for Jni {
     fn no_backup_dir(&self) -> Result<PathBuf, VaultError> {
         attached(|env| {
-            let application = application(env)?;
+            let context = context(env)?;
             let folder = jtry!(
                 env,
                 env.call_method(
-                    &application,
+                    &context,
                     jni_str!("getNoBackupFilesDir"),
                     jni_sig!("()Ljava/io/File;"),
                     &[],
@@ -491,7 +461,7 @@ impl Keystore for Jni {
 
     fn authenticate(&self, policy: &Policy) -> Result<(), VaultError> {
         attached(|env| {
-            let context = application(env)?;
+            let context = context(env)?;
             let gate = gate(env)?;
             let types = if policy.strong_only {
                 AUTH_STRONG_MASK

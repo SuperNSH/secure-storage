@@ -3,8 +3,7 @@ use std::path::PathBuf;
 use jni::{
     Env, JavaVM, jni_sig, jni_str,
     objects::{JByteArray, JObject, JValue},
-    refs::Cast,
-    sys::{jint, jobject, jsize},
+    sys::{jint, jsize},
 };
 use zeroize::Zeroizing;
 
@@ -75,7 +74,6 @@ macro_rules! jtry {
 
 fn vm() -> Result<JavaVM, VaultError> {
     let raw = context::vm_ptr()?.as_ptr().cast::<jni::sys::JavaVM>();
-    // SAFETY: NSH initializes `ndk-context` with the process `JavaVM`, which lives for the process.
     Ok(unsafe { JavaVM::from_raw(raw) })
 }
 
@@ -174,16 +172,10 @@ fn take_bytes(env: &mut Env<'_>, object: JObject<'_>) -> Result<Zeroizing<Vec<u8
     Ok(Zeroizing::new(bytes))
 }
 
-fn context<'local>(env: &mut Env<'local>) -> Result<JObject<'local>, VaultError> {
-    let raw: jobject = context::context_ptr()?.as_ptr().cast();
-    // SAFETY: NSH owns the live global ref held by `ndk-context`; `Cast` borrows it without
-    // taking ownership so `new_local_ref` creates a frame-scoped local ref and never deletes it.
-    let borrowed = unsafe { Cast::<JObject<'static>>::from_raw_unchecked(&raw) };
-    let local = jtry!(env, env.new_local_ref(borrowed));
-    if local.is_null() {
-        return Err(VaultError::Failed);
-    }
-    Ok(local)
+fn application<'local>(env: &mut Env<'local>) -> Result<JObject<'local>, VaultError> {
+    let raw: jni::sys::jobject = context::context_ptr()?.as_ptr().cast();
+    let borrowed = jtry!(env, unsafe { env.as_cast_raw::<JObject>(&raw) });
+    Ok(jtry!(env, env.new_local_ref(&*borrowed)))
 }
 
 fn gate<'local>(env: &mut Env<'local>) -> Result<JObject<'local>, VaultError> {
@@ -254,11 +246,11 @@ pub(crate) struct Jni;
 impl Keystore for Jni {
     fn no_backup_dir(&self) -> Result<PathBuf, VaultError> {
         attached(|env| {
-            let context = context(env)?;
+            let application = application(env)?;
             let folder = jtry!(
                 env,
                 env.call_method(
-                    &context,
+                    &application,
                     jni_str!("getNoBackupFilesDir"),
                     jni_sig!("()Ljava/io/File;"),
                     &[],
@@ -461,7 +453,7 @@ impl Keystore for Jni {
 
     fn authenticate(&self, policy: &Policy) -> Result<(), VaultError> {
         attached(|env| {
-            let context = context(env)?;
+            let context = application(env)?;
             let gate = gate(env)?;
             let types = if policy.strong_only {
                 AUTH_STRONG_MASK

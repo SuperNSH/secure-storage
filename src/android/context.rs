@@ -9,7 +9,6 @@ use super::keystore::VaultError;
 pub(crate) fn resolve(
     read: impl FnOnce() -> *mut c_void + UnwindSafe,
 ) -> Result<NonNull<c_void>, VaultError> {
-    // `ndk_context::android_context()` panics if the host has not initialized it.
     let raw = catch_unwind(read).map_err(|_| VaultError::Failed)?;
     NonNull::new(raw).ok_or(VaultError::Failed)
 }

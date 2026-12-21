@@ -1,4 +1,4 @@
-use std::{ffi::c_void, path::PathBuf, sync::OnceLock};
+use std::path::PathBuf;
 
 use jni::{
     Env, JavaVM, jni_sig, jni_str,
@@ -8,8 +8,6 @@ use jni::{
 use zeroize::Zeroizing;
 
 use super::keystore::{Keystore, Policy, Sealed, VaultError};
-
-type GetCreatedVms = unsafe extern "C" fn(*mut *mut jni::sys::JavaVM, jsize, *mut jsize) -> jint;
 
 const PURPOSES: jint = 3;
 const ENCRYPT_MODE: jint = 1;
@@ -72,36 +70,11 @@ macro_rules! jtry {
 }
 
 fn vm() -> Result<JavaVM, VaultError> {
-    static RAW: OnceLock<usize> = OnceLock::new();
-    if let Some(raw) = RAW.get() {
-        // SAFETY: the pointer came from the runtime's own `JNI_GetCreatedJavaVMs`, and the VM lives as long as the process.
-        return Ok(unsafe { JavaVM::from_raw(*raw as *mut jni::sys::JavaVM) });
+    let raw = ndk_context::android_context().vm();
+    if raw.is_null() {
+        return Err(VaultError::Failed);
     }
-    let raw = find_vm()?;
-    let _ = RAW.set(raw as usize);
-    // SAFETY: as above.
-    Ok(unsafe { JavaVM::from_raw(raw) })
-}
-
-fn find_vm() -> Result<*mut jni::sys::JavaVM, VaultError> {
-    // SAFETY: `dlopen` and `dlsym` take valid C strings. The symbol is called with the signature
-    unsafe {
-        let library = libc::dlopen(c"libnativehelper.so".as_ptr(), libc::RTLD_NOW);
-        if library.is_null() {
-            return Err(VaultError::Failed);
-        }
-        let symbol = libc::dlsym(library, c"JNI_GetCreatedJavaVMs".as_ptr());
-        if symbol.is_null() {
-            return Err(VaultError::Failed);
-        }
-        let get: GetCreatedVms = std::mem::transmute::<*mut c_void, GetCreatedVms>(symbol);
-        let mut vm = std::ptr::null_mut();
-        let mut count: jsize = 0;
-        if get(&mut vm, 1, &mut count) != 0 || count < 1 || vm.is_null() {
-            return Err(VaultError::Failed);
-        }
-        Ok(vm)
-    }
+    Ok(unsafe { JavaVM::from_raw(raw.cast::<jni::sys::JavaVM>()) })
 }
 
 fn attached<T>(body: impl FnOnce(&mut Env<'_>) -> Result<T, VaultError>) -> Result<T, VaultError> {
@@ -200,20 +173,13 @@ fn take_bytes(env: &mut Env<'_>, object: JObject<'_>) -> Result<Zeroizing<Vec<u8
 }
 
 fn application<'local>(env: &mut Env<'local>) -> Result<JObject<'local>, VaultError> {
-    let application = jtry!(
-        env,
-        env.call_static_method(
-            jni_str!("android/app/ActivityThread"),
-            jni_str!("currentApplication"),
-            jni_sig!("()Landroid/app/Application;"),
-            &[],
-        )
-    );
-    let application = jtry!(env, application.l());
-    if application.is_null() {
+    let raw = ndk_context::android_context().context();
+    if raw.is_null() {
         return Err(VaultError::Failed);
     }
-    Ok(application)
+    let raw: jni::sys::jobject = raw.cast();
+    let borrowed = jtry!(env, unsafe { env.as_cast_raw::<JObject>(&raw) });
+    Ok(jtry!(env, env.new_local_ref(&*borrowed)))
 }
 
 fn gate<'local>(env: &mut Env<'local>) -> Result<JObject<'local>, VaultError> {

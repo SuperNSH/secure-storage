@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.1] - 2026-12-21
+
+- Fix every Android operation failing with `ERR_SECURE_STORAGE_BACKEND` on devices where `dlopen("libnativehelper.so")` is refused by the app linker namespace, such as Android 10 ([#4](https://github.com/SuperNSH/secure-storage/issues/4)).
+- Take the `JavaVM` and the application `Context` from `ndk-context`, and drop the `libc` dependency and the hidden `ActivityThread.currentApplication()` call. Thanks to @DMouayad for the report and the verified patch.
+
 ## [0.3.0] - 2026-12-18
 
 - Require NSH 0.10.0.

@@ -7,7 +7,10 @@ use jni::{
 };
 use zeroize::Zeroizing;
 
-use super::keystore::{Keystore, Policy, Sealed, VaultError};
+use super::{
+    context,
+    keystore::{Keystore, Policy, Sealed, VaultError},
+};
 
 const PURPOSES: jint = 3;
 const ENCRYPT_MODE: jint = 1;
@@ -70,11 +73,8 @@ macro_rules! jtry {
 }
 
 fn vm() -> Result<JavaVM, VaultError> {
-    let raw = ndk_context::android_context().vm();
-    if raw.is_null() {
-        return Err(VaultError::Failed);
-    }
-    Ok(unsafe { JavaVM::from_raw(raw.cast::<jni::sys::JavaVM>()) })
+    let raw = context::vm_ptr()?.as_ptr().cast::<jni::sys::JavaVM>();
+    Ok(unsafe { JavaVM::from_raw(raw) })
 }
 
 fn attached<T>(body: impl FnOnce(&mut Env<'_>) -> Result<T, VaultError>) -> Result<T, VaultError> {
@@ -173,11 +173,7 @@ fn take_bytes(env: &mut Env<'_>, object: JObject<'_>) -> Result<Zeroizing<Vec<u8
 }
 
 fn application<'local>(env: &mut Env<'local>) -> Result<JObject<'local>, VaultError> {
-    let raw = ndk_context::android_context().context();
-    if raw.is_null() {
-        return Err(VaultError::Failed);
-    }
-    let raw: jni::sys::jobject = raw.cast();
+    let raw: jni::sys::jobject = context::context_ptr()?.as_ptr().cast();
     let borrowed = jtry!(env, unsafe { env.as_cast_raw::<JObject>(&raw) });
     Ok(jtry!(env, env.new_local_ref(&*borrowed)))
 }

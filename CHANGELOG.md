@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.2] - 2026-12-21
+
+- Return `ERR_SECURE_STORAGE_BACKEND` instead of panicking when the Android `ndk-context` is not initialized. Thanks to @GrinZero for the patch and tests.
+- Credit to @Yuze0101, whose PR was the first to raise the NSH 0.10 requirement that shipped in 0.3.0.
+
 ## [0.3.1] - 2026-12-21
 
 - Fix every Android operation failing with `ERR_SECURE_STORAGE_BACKEND` on devices where `dlopen("libnativehelper.so")` is refused by the app linker namespace, such as Android 10 ([#4](https://github.com/SuperNSH/secure-storage/issues/4)).

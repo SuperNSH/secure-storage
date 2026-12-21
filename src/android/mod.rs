@@ -1,3 +1,5 @@
+#[cfg(any(target_os = "android", test))]
+mod context;
 mod file;
 #[cfg(target_os = "android")]
 mod jni;

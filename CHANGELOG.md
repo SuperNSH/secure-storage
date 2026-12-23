@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.4.0] - 2026-12-24
+
+- Require NSH 0.11.0.
+
 ## [0.3.2] - 2026-12-21
 
 - Return `ERR_SECURE_STORAGE_BACKEND` instead of panicking when the Android `ndk-context` is not initialized. Thanks to @GrinZero for the patch and tests.

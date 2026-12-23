@@ -22,7 +22,7 @@ In the app's directory:
 nsh add nsh-secure-storage
 ```
 
-Needs NSH 0.10.1 or later. In a Rust app, `cargo add nsh-secure-storage`.
+Needs NSH 0.11.0 or later. In a Rust app, `cargo add nsh-secure-storage`.
 
 The TSX imports are `nsh-secure-storage`, `nsh-secure-storage/host`, `nsh-secure-storage/memory` and `nsh-secure-storage/rust`.
 

@@ -143,12 +143,17 @@ impl Db {
         let os = transaction
             .object_store(VALUES)
             .map_err(|_| backend_error())?;
+        // why: IndexedDB fires a request's success event once, so both handlers attach before the first await.
         let names = os
             .get_all_keys_with_key(&range)
+            .map(Pending::new)
             .map_err(|_| backend_error())?;
-        let records = os.get_all_with_key(&range).map_err(|_| backend_error())?;
-        let names = Pending::new(names).await.map_err(|_| backend_error())?;
-        let records = Pending::new(records).await.map_err(|_| backend_error())?;
+        let records = os
+            .get_all_with_key(&range)
+            .map(Pending::new)
+            .map_err(|_| backend_error())?;
+        let names = names.await.map_err(|_| backend_error())?;
+        let records = records.await.map_err(|_| backend_error())?;
         let names = names.unchecked_into::<Array>();
         let records = records.unchecked_into::<Array>();
         let mut entries = Vec::with_capacity(names.length() as usize);

@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.4.1] - 2026-12-24
+
+- Fix `read_all` (`readAll` in TSX) hanging on web when the second of its two IndexedDB requests finished before its handler was attached ([#7](https://github.com/SuperNSH/secure-storage/issues/7)). Thanks to @DMouayad for the report and the fix.
+- Run the browser tests in `tools/web-app` in CI, in headless Chrome.
+
 ## [0.4.0] - 2026-12-24
 
 - Require NSH 0.11.0.

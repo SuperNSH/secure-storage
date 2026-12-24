@@ -5,7 +5,8 @@
   "build": 1,
   "capabilities": {
     "host": [
-      "page.reload"
+      "page.reload",
+      "page.slow-timers"
     ],
     "statusBar": true
   },

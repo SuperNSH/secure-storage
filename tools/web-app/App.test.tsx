@@ -67,6 +67,16 @@ test("several writes at once all land", async () => {
   await app.waitFor("text:list [a,b,c]");
 });
 
+test("every value is listed when both database reads finish before the engine runs again", async () => {
+  const app = await fresh();
+  await app.press("role:button[Write three]");
+  await app.waitFor("text:three written");
+  await app.press("role:button[Slow timers]");
+  await app.waitFor("text:timers slowed");
+  await app.press("role:button[List]");
+  await app.waitFor("text:list [a,b,c]");
+});
+
 test("delete all removes every value", async () => {
   const app = await fresh();
   await app.press("role:button[Write three]");

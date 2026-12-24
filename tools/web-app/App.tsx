@@ -36,6 +36,7 @@ function App() {
     ["Write empty", async () => { await store.write("token", ""); return "empty written"; }],
     ["Write nul", async () => { await store.write("bad\u0000key", "x"); return "nul written"; }],
     ["Reload", async () => { host.post("page.reload"); return "reloading"; }],
+    ["Slow timers", async () => { host.post("page.slow-timers"); return "timers slowed"; }],
   ];
 
   return (

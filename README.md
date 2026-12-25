@@ -176,7 +176,7 @@ CI runs on every push to `master`, on pull requests, and on a manual dispatch:
 - **Android dex**: `native/android/build-dex.sh` rebuilds `classes.dex`, and the job fails if it differs from the checked-in file.
 - **macOS runner**: `nsh test` on `tools/keychain-app` saves, reads and removes a value through the Rust backend in a throwaway file keychain.
 - **Web runner**: `nsh test --target web` on `tools/web-app` drives the Rust backend, WebCrypto and IndexedDB in headless Chrome.
-- **Demo**, on `master` only (or a manual dispatch with `demo: true`): `examples/demo` is packaged for macOS, Linux and Windows (x86_64 and arm64), the iOS simulator, Android and web, and the `latest` release is replaced with those nine builds. The Android build's libraries are checked for 16 KB page alignment.
+- **Demo**, on `master` only (or a manual dispatch with `demo: true`): `examples/demo` is packaged for macOS, Linux and Windows (x86_64 and arm64), the iOS simulator, Android and web, and the `latest` release is replaced with those nine builds. The Apple builds are added when they are done; until then the release keeps the previous ones. The Android build's libraries are checked for 16 KB page alignment.
 - **Pages**, on `master` only: the demo's web build is deployed to GitHub Pages.
 
 No bridge has run on a real device or desktop session in CI: runtime behavior of the platform bridges stays unverified on real hardware. [`docs/platforms.md`](docs/platforms.md) tracks the evidence.

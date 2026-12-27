@@ -1,0 +1,112 @@
+{
+  "$schema": "https://supernsh.dev/schemas/site-docs.v1.json",
+  "slug": "secure-storage",
+  "name": "nsh-secure-storage",
+  "shortName": "Secure Storage",
+  "tagline": "Key-value storage for secrets, backed by each platform's own store, for Native Shell Rust and TSX apps.",
+  "surface": "Rust + TSX",
+  "install": {
+    "tsx": "nsh add nsh-secure-storage",
+    "rust": "cargo add nsh-secure-storage"
+  },
+  "targets": [
+    "macOS",
+    "iOS",
+    "Android",
+    "Windows",
+    "Linux",
+    "Web"
+  ],
+  "features": [
+    {
+      "title": "Platform stores",
+      "body": "Keychain, AndroidKeyStore, Credential Manager, Secret Service and, on the web, WebCrypto with IndexedDB."
+    },
+    {
+      "title": "Ordered writes",
+      "body": "In the Rust store, writes run in order and reads wait for the writes before them."
+    },
+    {
+      "title": "Stable error codes",
+      "body": "Failures carry an ERR_SECURE_STORAGE code and never include the value."
+    },
+    {
+      "title": "Reactive reads",
+      "body": "useSecureValue and use_secure_value follow writes made through the same store."
+    },
+    {
+      "title": "Test doubles included",
+      "body": "TSX ships memoryBackend at nsh-secure-storage/memory, and the crate exports MemoryBackend."
+    }
+  ],
+  "examples": [
+    {
+      "label": "TSX",
+      "file": "snippets/hero.tsx",
+      "displayFile": "src/auth/token.ts",
+      "lang": "typescript"
+    },
+    {
+      "label": "Rust",
+      "file": "snippets/hero.rs",
+      "displayFile": "src/auth/token.rs",
+      "lang": "rust"
+    }
+  ],
+  "groups": [
+    {
+      "label": "Getting Started",
+      "tab": "get-started",
+      "items": [
+        {
+          "slug": "overview",
+          "file": "overview.md",
+          "title": "Overview & Installation",
+          "lang": "both"
+        }
+      ]
+    },
+    {
+      "label": "Guides",
+      "tab": "guides",
+      "items": [
+        {
+          "slug": "guides/storing-secrets",
+          "file": "guides/storing-secrets.md",
+          "title": "Reading & Writing Secrets",
+          "lang": "both"
+        },
+        {
+          "slug": "guides/backends-and-options",
+          "file": "guides/backends-and-options.md",
+          "title": "Backends & Options",
+          "lang": "both"
+        }
+      ]
+    },
+    {
+      "label": "Examples",
+      "tab": "examples",
+      "items": [
+        {
+          "slug": "examples/basic",
+          "file": "examples/basic.md",
+          "title": "Basic Remember-Me Screen",
+          "lang": "tsx"
+        }
+      ]
+    },
+    {
+      "label": "API Reference",
+      "tab": "api",
+      "items": [
+        {
+          "slug": "api/rust-and-tsx",
+          "file": "api/rust-and-tsx.md",
+          "title": "Rust & TSX API",
+          "lang": "both"
+        }
+      ]
+    }
+  ]
+}

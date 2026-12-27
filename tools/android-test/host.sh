@@ -17,5 +17,9 @@ kotlinc -nowarn -jvm-target 11 -cp "$platform/android.jar:$work/nsh" -include-ru
 "$tools/d8" --min-api 28 --lib "$platform/android.jar" --classpath "$work/nsh" --output "$work/dex.jar" "$work/host.jar"
 
 adb push "$work/dex.jar" /data/local/tmp/nsh-host-test.jar
-adb shell CLASSPATH=/data/local/tmp/nsh-host-test.jar app_process /system/bin HostTestKt | tee "$work/out"
-grep -q "host test passed" "$work/out"
+adb logcat -c
+adb shell CLASSPATH=/data/local/tmp/nsh-host-test.jar app_process /system/bin HostTestKt 2>&1 | tee "$work/out"
+if ! grep -q "host test passed" "$work/out"; then
+  adb logcat -d -s AndroidRuntime System.err DEBUG | tail -n 80
+  exit 1
+fi

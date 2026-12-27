@@ -56,6 +56,15 @@ private fun writeTheOldWay(directory: File, key: String, value: String) {
 }
 
 fun main() {
+    try {
+        run()
+    } catch (error: Throwable) {
+        error.printStackTrace(System.out)
+        throw error
+    }
+}
+
+private fun run() {
     installKeyStore()
     val directory = File("/data/local/tmp/nsh-secure-storage-host-test")
     directory.deleteRecursively()

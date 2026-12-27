@@ -39,7 +39,7 @@ fn wait<F: Future>(future: F) -> Option<F::Output> {
 }
 
 pub(super) fn confirm(title: &str, description: &str) -> Result<(), VaultError> {
-    let started = nsh::with_env(|env| {
+    let answer = nsh::with_env(|env| {
         let application = ndk_context::android_context().context();
         // SAFETY: ndk_context holds a global reference to the application for the life of the process.
         let application = unsafe { JObject::from_raw(application.cast()) };
@@ -65,11 +65,12 @@ pub(super) fn confirm(title: &str, description: &str) -> Result<(), VaultError> 
         if intent.is_null() {
             return Ok(None);
         }
-        Ok(Some(activity::start_for_result(env, &intent)))
+        // why: NSH's future borrows the env and the intent, so it is awaited before they go.
+        Ok(Some(wait(activity::start_for_result(env, &intent))))
     })
     .map_err(|_| VaultError::Failed)?
     .ok_or(VaultError::Unavailable)?;
-    match wait(started) {
+    match answer {
         Some(Ok(result)) if result.code == activity::RESULT_OK => Ok(()),
         Some(Ok(_)) => Err(VaultError::Cancelled),
         Some(Err(

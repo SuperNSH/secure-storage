@@ -276,15 +276,17 @@ jobs:
           security default-keychain -d user -s "$keychain"
       - name: The demo keeps its value in the default keychain
         working-directory: examples/demo
-        run: timeout 2400 nsh test
+        timeout-minutes: 40
+        run: nsh test
       - name: Test
         working-directory: tools/keychain-app
+        timeout-minutes: 40
         run: |
           mkdir -p .nsh
           security create-keychain -p "" "$PWD/.nsh/throwaway.keychain-db"
           security unlock-keychain -p "" "$PWD/.nsh/throwaway.keychain-db"
           sed -i '' "s|^const KEYCHAIN = .*|const KEYCHAIN = \"$PWD/.nsh/throwaway.keychain-db\";|" tests/keychain.test.tsx
-          timeout 2400 nsh test 2>&1 | tee test.log
+          nsh test 2>&1 | tee test.log
 
   android-emulator:
     name: runner test (android api ${{ matrix.api }}, emulator)

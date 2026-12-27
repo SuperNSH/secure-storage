@@ -1,6 +1,6 @@
 #![cfg(target_os = "ios")]
 
-use std::{thread, time::Duration};
+use std::thread;
 
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
@@ -44,7 +44,6 @@ fn watch_from_an_engine_thread() -> Result<(), String> {
     })
     .join()
     .map_err(|_| "the listener panicked on the posting thread".to_owned())?;
-    app.run_for(Duration::from_millis(200))?;
     app.wait_for("heard unavailable")?;
     Ok(())
 }

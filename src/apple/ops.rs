@@ -546,7 +546,7 @@ fn list_accounts(spec: &Spec, limit: Option<usize>) -> Result<Vec<String>, Secur
         unsafe { CFArray::wrap_under_get_rule(items.as_concrete_TypeRef()) };
     Ok(items
         .iter()
-        .filter_map(|item| account_of(&*item.downcast::<CFDictionary>()?))
+        .filter_map(|item| account_of(&item.downcast::<CFDictionary>()?))
         .collect())
 }
 

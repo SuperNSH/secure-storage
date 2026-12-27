@@ -200,7 +200,8 @@ fn login_fallback(
         && spec.group.is_none()
         && spec.flags.is_empty()
         && !spec.synchronizable
-        && !spec.secure_enclave;
+        && !spec.secure_enclave
+        && spec.accessibility != KeychainAccessibility::Passcode;
     if !eligible {
         return Ok(None);
     }
@@ -843,4 +844,18 @@ fn add_item(attributes: &Dict) -> OSStatus {
 fn delete_item(query: &Dict) -> OSStatus {
     // SAFETY: the query is a live dictionary for the call.
     unsafe { SecItemDelete(query.as_concrete_TypeRef() as _) }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::{KeychainAccessibility, PlatformOptions, Spec};
+
+    #[test]
+    fn passcode_protection_has_no_login_fallback() {
+        let mut options = PlatformOptions::default();
+        options.macos.app_id = Some("dev.supernsh.secure-storage-test".to_owned());
+        assert!(Spec::from_options(&options).unwrap().has_login_fallback());
+        options.macos.apple.accessibility = KeychainAccessibility::Passcode;
+        assert!(!Spec::from_options(&options).unwrap().has_login_fallback());
+    }
 }

@@ -14,6 +14,17 @@ func call(_ name: String, _ key: String? = nil, _ value: String? = nil, ios: [St
     }
 }
 
+func refusal(ios: [String: Any], store: String) -> String? {
+    do {
+        _ = try SecureStorageHost.handle(
+            "secureStorage.write",
+            data: ["key": "refused", "value": "x", "options": ["ios": ios, "storeName": store]])
+        return nil
+    } catch {
+        return (error as? SecureStorageHostError)?.code
+    }
+}
+
 func expect(_ holds: Bool, _ what: String) {
     if !holds { fatalError(what) }
 }
@@ -48,6 +59,22 @@ struct HostTest {
         expect((call("readAll", store: service)["entries"] as? [Any])?.count == 2, "both listed")
         _ = call("deleteAll", store: service)
         expect((call("readAll", store: service)["entries"] as? [Any])?.isEmpty == true, "all gone")
+        let unsupported: [[String: Any]] = [
+            ["useSecureEnclave": true], ["shouldReturnPersistentReference": true],
+            ["previousAccountName": "old"], ["previousGroupId": "old"],
+        ]
+        for ios in unsupported {
+            expect(
+                refusal(ios: ios, store: service) == "ERR_SECURE_STORAGE_NOT_AVAILABLE",
+                "refused: \(ios.keys.joined())")
+        }
+        expect(call("containsKey", "refused", store: service)["present"] as? Bool == false, "nothing was written")
+        let off: [String: Any] = [
+            "useSecureEnclave": false, "shouldReturnPersistentReference": false,
+            "previousAccountName": NSNull(), "previousGroupId": NSNull(),
+        ]
+        _ = call("write", "plain", "x", ios: off, store: service)
+        _ = call("deleteAll", store: service)
         print("host test passed")
     }
 }

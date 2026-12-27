@@ -78,6 +78,16 @@ private struct Store {
 
     init(options: [String: Any]) throws {
         let ios = options["ios"] as? [String: Any] ?? [:]
+        let refused = [
+            ("useSecureEnclave", ios["useSecureEnclave"] as? Bool == true),
+            ("shouldReturnPersistentReference", ios["shouldReturnPersistentReference"] as? Bool == true),
+            ("previousAccountName", ios["previousAccountName"] is String),
+            ("previousGroupId", ios["previousGroupId"] is String),
+        ]
+        if let option = refused.first(where: { $0.1 })?.0 {
+            throw SecureStorageHostError(
+                code: "ERR_SECURE_STORAGE_NOT_AVAILABLE", detail: "this host has no \(option); remove that option")
+        }
         service = ios["accountName"] as? String ?? options["storeName"] as? String ?? "nsh_secure_storage"
         group = ios["groupId"] as? String
         synchronizable = ios["synchronizable"] as? Bool ?? false

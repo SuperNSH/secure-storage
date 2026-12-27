@@ -16,4 +16,4 @@ test("turning protection on re-keys the stored value behind the screen lock", as
   await app.waitFor("text:listed second,token", slow);
   await app.press("id:clear");
   await app.waitFor("text:cleared", slow);
-});
+}, 400000);

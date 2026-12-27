@@ -41,7 +41,7 @@ function App() {
       <Text testID="status" class="text-foreground">{status()}</Text>
       <Action id="save" label="Save" run={() => storage.write({ key: "token", value: "demo-value" }).then(() => "saved")} />
       <Action id="load" label="Load" run={() => storage.read({ key: "token" }).then(describe)} />
-      <Action id="list" label="List" run={() => storage.readAll().then((all) => `listed ${Object.keys(all).join(",")}`)} />
+      <Action id="list" label="List" run={() => storage.readAll().then((all) => `listed ${all.map((entry) => entry.key).join(",")}`)} />
       <Action id="remove" label="Remove" run={() => storage.delete({ key: "token" }).then(() => "removed")} />
       <Action id="clear" label="Clear" run={() => storage.deleteAll().then(() => "cleared")} />
       <Action id="protect" label="Save protected" run={() => strict.write({ key: "second", value: "demo-value" }).then(() => "protected")} />

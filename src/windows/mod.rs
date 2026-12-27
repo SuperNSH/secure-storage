@@ -64,6 +64,7 @@ impl WindowsBackend {
             .app_id
             .clone()
             .or_else(process_app_id)
+            .or_else(crate::identity::nsh_app_id)
             .filter(|id| !id.is_empty())
             .ok_or_else(not_available)?;
         let account = options.windows.account_name.clone();
@@ -193,6 +194,14 @@ fn delete_all(context: &Context) -> Result<(), SecureStorageError> {
     remove_file(&context.file)
 }
 
+fn reset(context: &Context) -> Result<(), SecureStorageError> {
+    remove_file(&context.file)?;
+    match context.entry()?.delete_credential() {
+        Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
+        Err(error) => Err(map_error(error)),
+    }
+}
+
 async fn run<R: Send + 'static>(
     work: impl FnOnce() -> R + Send + 'static,
 ) -> Result<R, SecureStorageError> {
@@ -282,6 +291,21 @@ impl Backend for WindowsBackend {
         Box::pin(async move {
             let context = context?;
             run(move || delete_all(&context)).await?
+        })
+    }
+
+    fn resets_on(&self, options: &PlatformOptions, kind: ErrorKind) -> bool {
+        kind == ErrorKind::KeyInvalidated && options.windows.reset_on_error
+    }
+
+    fn reset_store<'a>(
+        &'a self,
+        options: &'a PlatformOptions,
+    ) -> BackendFuture<'a, Result<(), SecureStorageError>> {
+        let context = self.context(options);
+        Box::pin(async move {
+            let context = context?;
+            run(move || reset(&context)).await?
         })
     }
 }

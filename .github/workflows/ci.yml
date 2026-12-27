@@ -84,6 +84,8 @@ jobs:
           echo "NSH_SECURE_STORAGE_DEFAULT_KEYCHAIN_TESTS=1" >> "$GITHUB_ENV"
       - name: Test
         if: runner.os != 'Linux'
+        env:
+          NSH_SECURE_STORAGE_WINDOWS_TESTS: "1"
         run: cargo test -p nsh-secure-storage --all-features --no-fail-fast
       - name: Test against a real Secret Service
         if: runner.os == 'Linux'

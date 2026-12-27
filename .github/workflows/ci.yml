@@ -189,9 +189,10 @@ jobs:
       - name: Check, build and test the TSX example
         working-directory: examples/tsx-app
         run: |
+          set -o pipefail
           nsh check
           nsh build 2>&1 | tee build.log
-          ! grep -i warn build.log | grep -v 'without a doc comment'
+          if grep -i warn build.log | grep -v 'without a doc comment'; then exit 1; fi
           nsh test
       - name: Check the demo, and test it against a real Secret Service
         working-directory: examples/demo
@@ -237,7 +238,8 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: The app keeps its value in the simulator's Keychain
         working-directory: tools/device-app
-        run: timeout 1800 nsh test --target ios --device "${{ steps.simulator.outputs.udid }}" tests/round-trip.test.tsx
+        timeout-minutes: 30
+        run: nsh test --target ios --device "${{ steps.simulator.outputs.udid }}" tests/round-trip.test.tsx
 
   android-dex:
     runs-on: ubuntu-latest
@@ -282,6 +284,7 @@ jobs:
         working-directory: tools/keychain-app
         timeout-minutes: 40
         run: |
+          set -o pipefail
           mkdir -p .nsh
           security create-keychain -p "" "$PWD/.nsh/throwaway.keychain-db"
           security unlock-keychain -p "" "$PWD/.nsh/throwaway.keychain-db"

@@ -1,3 +1,7 @@
+import android.app.Application
+import android.content.Context
+import android.content.ContextWrapper
+import android.os.Looper
 import dev.nsh.securestorage.SecureStorageHost
 import dev.nsh.securestorage.SecureStorageHostException
 import java.io.File
@@ -10,7 +14,21 @@ import org.json.JSONObject
 
 private const val ALIAS = "nsh-secure-storage-host"
 
+private fun installApplication() {
+    Looper.prepareMainLooper()
+    val type = Class.forName("android.app.ActivityThread")
+    val thread = type.getMethod("systemMain").invoke(null)
+    val context = type.getMethod("getSystemContext").invoke(thread) as Context
+    val application = Application()
+    ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java)
+        .apply { isAccessible = true }
+        .invoke(application, context)
+    type.getDeclaredField("mInitialApplication").apply { isAccessible = true }.set(thread, application)
+}
+
 private fun installKeyStore() {
+    // why: before Android 12 AndroidKeyStore asks ActivityThread for an application, which app_process lacks.
+    installApplication()
     val names = listOf(
         "android.security.keystore2.AndroidKeyStoreProvider",
         "android.security.keystore.AndroidKeyStoreProvider",

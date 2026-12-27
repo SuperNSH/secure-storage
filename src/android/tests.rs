@@ -17,7 +17,7 @@ use zeroize::Zeroizing;
 
 use super::{
     AndroidBackend, context, file,
-    keystore::{Keystore, Policy, Sealed, VaultError},
+    keystore::{Keystore, Policy, Protection, Sealed, VaultError},
 };
 use crate::{
     AndroidOptions, ReadOptions, SecureStorage, SecureStorageError, SecureStorageOptions,
@@ -27,6 +27,7 @@ use crate::{
 #[derive(Default)]
 struct State {
     keys: BTreeMap<String, [u8; 32]>,
+    protections: BTreeMap<String, Protection>,
     invalid: BTreeSet<String>,
     hidden: bool,
     fail_has_key: Option<VaultError>,
@@ -101,6 +102,7 @@ impl Keystore for Fake {
             s.created += 1;
             let fill = u8::try_from(s.created).unwrap_or(u8::MAX);
             s.keys.insert(alias.clone(), [fill; 32]);
+            s.protections.insert(alias.clone(), policy.protection());
             s.invalid.remove(&alias);
             if s.invalid_on_create {
                 s.invalid.insert(alias);
@@ -118,6 +120,11 @@ impl Keystore for Fake {
             s.invalid.remove(&alias);
             Ok(())
         })
+    }
+
+    fn protection(&self, policy: &Policy) -> Result<Protection, VaultError> {
+        let alias = policy.alias();
+        self.with(|s| s.protections.get(&alias).copied().ok_or(VaultError::Failed))
     }
 
     fn authenticate(&self, _policy: &Policy) -> Result<(), VaultError> {
@@ -743,4 +750,130 @@ fn android_context_pointer_validation_rejects_null_and_panics() {
 fn uninitialized_ndk_context_returns_failed_without_panicking() {
     assert_eq!(context::vm_ptr(), Err(VaultError::Failed));
     assert_eq!(context::context_ptr(), Err(VaultError::Failed));
+}
+
+impl Harness {
+    fn forget_the_record(&self) {
+        let text = fs::read_to_string(self.file()).expect("the file reads");
+        let mut json: serde_json::Value = serde_json::from_str(&text).expect("it is JSON");
+        let fields = json.as_object_mut().expect("an object");
+        fields.remove("protection");
+        fields.remove("generation");
+        assert_eq!(fields["version"], 1, "the old format");
+        fs::write(self.file(), json.to_string()).expect("the old file is written");
+    }
+
+    fn keys(&self) -> Vec<(String, Protection)> {
+        self.fake.with(|s| {
+            s.keys
+                .keys()
+                .map(|alias| (alias.clone(), s.protections[alias]))
+                .collect()
+        })
+    }
+}
+
+#[test]
+fn turning_biometrics_on_moves_old_entries_to_a_protected_key() {
+    let mut h = Harness::new(false);
+    put(h.s(), "token", "first").unwrap();
+    put(h.s(), "other", "second").unwrap();
+    h.forget_the_record();
+    assert_eq!(h.prompts(), 0);
+
+    h.enforce_biometrics = true;
+    assert!(holds(h.s(), "token", Some("first")));
+    assert!(h.prompts() > 0, "the user is asked");
+    let keys = h.keys();
+    assert_eq!(keys.len(), 1, "the unprotected key is gone: {keys:?}");
+    assert!(keys[0].1.auth);
+    assert!(holds(h.s(), "other", Some("second")));
+}
+
+#[test]
+fn a_write_applies_the_protection_to_entries_already_there() {
+    let mut h = Harness::new(false);
+    put(h.s(), "token", "first").unwrap();
+    h.per_operation = true;
+    put(h.s(), "new", "value").unwrap();
+    assert!(h.keys()[0].1.per_operation);
+    let before = h.prompts();
+    assert!(holds(h.s(), "token", Some("first")));
+    assert_eq!(h.prompts(), before + 1);
+}
+
+#[test]
+fn a_cancelled_prompt_leaves_the_old_key_and_values() {
+    let mut h = Harness::new(false);
+    put(h.s(), "token", "first").unwrap();
+    let before = fs::read(h.file()).unwrap();
+    h.enforce_biometrics = true;
+    h.script([Err(VaultError::Cancelled)]);
+    assert_eq!(
+        code(&get(h.s(), "token").unwrap_err()),
+        "ERR_SECURE_STORAGE_AUTH_CANCELLED"
+    );
+    assert_eq!(fs::read(h.file()).unwrap(), before);
+    assert_eq!(h.keys().len(), 1);
+    h.enforce_biometrics = false;
+    assert!(holds(h.s(), "token", Some("first")));
+}
+
+#[test]
+fn turning_biometrics_off_asks_once_and_a_read_never_does_it() {
+    let mut h = Harness::enforced();
+    put(h.s(), "token", "first").unwrap();
+    h.relock();
+    h.enforce_biometrics = false;
+    assert!(holds(h.s(), "token", Some("first")), "the key asks");
+    assert!(h.keys()[0].1.auth, "a read keeps the protection");
+
+    h.relock();
+    let before = h.prompts();
+    put(h.s(), "token", "second").unwrap();
+    assert_eq!(h.prompts(), before + 1, "removing protection asks");
+    assert!(!h.keys()[0].1.auth);
+    h.relock();
+    assert!(holds(h.s(), "token", Some("second")));
+    assert_eq!(h.prompts(), before + 1);
+}
+
+#[test]
+fn strongbox_that_the_device_lacks_is_an_error_not_a_silent_success() {
+    let h = Harness::new(false);
+    put(h.s(), "token", "first").unwrap();
+    let platform = PlatformOptions {
+        android: AndroidOptions {
+            require_strong_box: true,
+            ..AndroidOptions::default()
+        },
+        ..PlatformOptions::default()
+    };
+    let strong = SecureStorage::with_backend(
+        Arc::new(AndroidBackend::with_keystore(h.fake.clone())),
+        SecureStorageOptions { platform },
+    );
+    assert_eq!(
+        code(&put(strong, "token", "second").unwrap_err()),
+        "ERR_SECURE_STORAGE_NOT_AVAILABLE"
+    );
+    assert_eq!(
+        code(&get(strong, "token").unwrap_err()),
+        "ERR_SECURE_STORAGE_NOT_AVAILABLE"
+    );
+    assert!(holds(h.s(), "token", Some("first")));
+}
+
+#[test]
+fn delete_all_after_a_key_change_leaves_no_key() {
+    let mut h = Harness::new(false);
+    put(h.s(), "token", "first").unwrap();
+    h.enforce_biometrics = true;
+    put(h.s(), "token", "second").unwrap();
+    block_on(h.s().delete("token", &Default::default())).unwrap();
+    put(h.s(), "token", "third").unwrap();
+    assert_eq!(h.keys().len(), 1, "an empty store keeps its key");
+    block_on(h.s().delete_all(&Default::default())).unwrap();
+    assert!(h.keys().is_empty());
+    assert!(!h.file().exists());
 }

@@ -8,8 +8,8 @@ use jni::{
 use zeroize::Zeroizing;
 
 use super::{
-    context,
-    keystore::{Keystore, Policy, Sealed, VaultError},
+    context, keyguard,
+    keystore::{Keystore, Policy, Protection, Sealed, VaultError},
 };
 
 const PURPOSES: jint = 3;
@@ -21,6 +21,7 @@ const AUTH_STRONG_MASK: jint = 0x000F;
 const AUTH_CREDENTIAL_MASK: jint = 0x8000;
 const UNLOCK_SECONDS: jint = 30;
 const PER_OPERATION_SECONDS: jint = 5;
+const SECURITY_LEVEL_STRONGBOX: jint = 2;
 static GATE_DEX: &[u8] = include_bytes!("../../android/classes.dex");
 
 impl From<jni::errors::Error> for VaultError {
@@ -241,6 +242,88 @@ fn gate_outcome(code: jint) -> Result<(), VaultError> {
     }
 }
 
+fn key_protection(
+    env: &mut Env<'_>,
+    level: jint,
+    key: &JObject<'_>,
+) -> Result<Protection, VaultError> {
+    let algorithm = string(env, "AES")?;
+    let provider = string(env, "AndroidKeyStore")?;
+    let factory = jtry!(
+        env,
+        env.call_static_method(
+            jni_str!("javax/crypto/SecretKeyFactory"),
+            jni_str!("getInstance"),
+            jni_sig!("(Ljava/lang/String;Ljava/lang/String;)Ljavax/crypto/SecretKeyFactory;"),
+            &[JValue::Object(&algorithm), JValue::Object(&provider)],
+        )
+    );
+    let factory = jtry!(env, factory.l());
+    let class = jtry!(
+        env,
+        env.find_class(jni_str!("android/security/keystore/KeyInfo"))
+    );
+    let info = jtry!(
+        env,
+        env.call_method(
+            &factory,
+            jni_str!("getKeySpec"),
+            jni_sig!("(Ljavax/crypto/SecretKey;Ljava/lang/Class;)Ljava/security/spec/KeySpec;"),
+            &[JValue::Object(key), JValue::Object(&class)],
+        )
+    );
+    let info = jtry!(env, info.l());
+    let auth = jtry!(
+        env,
+        env.call_method(
+            &info,
+            jni_str!("isUserAuthenticationRequired"),
+            jni_sig!("()Z"),
+            &[],
+        )
+    );
+    let auth = jtry!(env, auth.z());
+    let seconds = jtry!(
+        env,
+        env.call_method(
+            &info,
+            jni_str!("getUserAuthenticationValidityDurationSeconds"),
+            jni_sig!("()I"),
+            &[],
+        )
+    );
+    let seconds = jtry!(env, seconds.i());
+    let strong_only = if auth && level >= 30 {
+        let types = jtry!(
+            env,
+            env.call_method(
+                &info,
+                jni_str!("getUserAuthenticationType"),
+                jni_sig!("()I"),
+                &[],
+            )
+        );
+        jtry!(env, types.i()) == AUTH_BIOMETRIC_STRONG
+    } else {
+        false
+    };
+    let strongbox = if level >= 31 {
+        let security = jtry!(
+            env,
+            env.call_method(&info, jni_str!("getSecurityLevel"), jni_sig!("()I"), &[])
+        );
+        jtry!(env, security.i()) == SECURITY_LEVEL_STRONGBOX
+    } else {
+        false
+    };
+    Ok(Protection {
+        auth,
+        per_operation: auth && seconds <= PER_OPERATION_SECONDS,
+        strong_only,
+        strongbox,
+    })
+}
+
 pub(crate) struct Jni;
 
 impl Keystore for Jni {
@@ -392,6 +475,9 @@ impl Keystore for Jni {
                 }
             }
             if policy.strongbox {
+                if api_level(env)? < 28 {
+                    return Err(VaultError::NoStrongBox);
+                }
                 jtry!(
                     env,
                     env.call_method(
@@ -451,7 +537,24 @@ impl Keystore for Jni {
         })
     }
 
+    fn protection(&self, policy: &Policy) -> Result<Protection, VaultError> {
+        attached(|env| {
+            let level = api_level(env)?;
+            let store = keystore(env)?;
+            let alias = string(env, &policy.alias())?;
+            let key = find_key(env, &store, &alias)?.ok_or(VaultError::Failed)?;
+            key_protection(env, level, &key)
+        })
+    }
+
     fn authenticate(&self, policy: &Policy) -> Result<(), VaultError> {
+        let level = attached(api_level)?;
+        if level < 30 && !policy.strong_only {
+            return keyguard::confirm(&policy.prompt_title, &policy.prompt_subtitle);
+        }
+        if level < 28 {
+            return Err(VaultError::Unavailable);
+        }
         attached(|env| {
             let context = application(env)?;
             let gate = gate(env)?;

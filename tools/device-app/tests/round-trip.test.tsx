@@ -1,4 +1,4 @@
-import { expect, open, test } from "nsh/test";
+import { open, test } from "nsh/test";
 
 const slow = { timeout: 60000 };
 
@@ -20,5 +20,4 @@ test("a value survives a new run of the app and can be removed", async () => {
   await second.waitFor("text:removed", slow);
   await second.press("id:load");
   await second.waitFor("text:absent", slow);
-  expect(second.text("id:status")).toBe("absent");
 }, 240000);

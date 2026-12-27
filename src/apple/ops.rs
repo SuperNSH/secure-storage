@@ -396,8 +396,27 @@ fn write_one(spec: &Spec, key: &str, value: &str) -> Result<(), SecureStorageErr
         );
     }
     match add_item(&add) {
-        0 => Ok(()),
+        0 => set_file_keychain_creation_date(spec, keychain.as_ref(), key),
         ERR_SEC_DUPLICATE_ITEM => Err(from_status(ERR_SEC_DUPLICATE_ITEM).with_key(key)),
+        status => Err(from_status(status)),
+    }
+}
+
+fn set_file_keychain_creation_date(
+    spec: &Spec,
+    keychain: Option<&SecKeychainHandle>,
+    key: &str,
+) -> Result<(), SecureStorageError> {
+    let Some(date) = spec.creation_date else {
+        return Ok(());
+    };
+    if spec.data_protection || spec.synchronizable {
+        return Ok(());
+    }
+    let mut update = Dict::new();
+    put(&mut update, sec!(kSecAttrCreationDate), date_value(date));
+    match update_item(&search_query(spec, keychain, key), &update) {
+        0 => Ok(()),
         status => Err(from_status(status)),
     }
 }

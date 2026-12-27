@@ -404,13 +404,20 @@ fn apple_creation_date_is_applied() {
     platform.macos.apple.creation_date =
         Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000));
     let storage = SecureStorage::new(with_platform(platform));
-    write(storage, "k", "v");
     let apple_epoch = 978_307_200.0;
-    let found = creation_date(&scratch.path, "nss-dates", "k");
-    assert!(
-        (found - (1_000_000_000.0 - apple_epoch)).abs() < 1.0,
-        "{found}"
-    );
+    let applied = |key: &str| {
+        let found = creation_date(&scratch.path, "nss-dates", key);
+        assert!(
+            (found - (1_000_000_000.0 - apple_epoch)).abs() < 1.0,
+            "{key}: {found}"
+        );
+    };
+    write(storage, "added", "v");
+    applied("added");
+    write(store(&scratch.path, "nss-dates"), "updated", "one");
+    write(storage, "updated", "two");
+    applied("updated");
+    assert_eq!(read(storage, "updated").as_deref(), Some("two"));
 }
 
 #[test]

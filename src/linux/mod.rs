@@ -257,10 +257,11 @@ fn read(
     if let Some(bytes) = fetch(store, &names.own, key)? {
         return decode(&bytes).map(Some);
     }
-    if shared_open(store, names)? && fetch(store, &names.deleted, key)?.is_none() {
-        if let Some(bytes) = fetch(store, &names.shared, key)? {
-            return decode(&bytes).map(Some);
-        }
+    if shared_open(store, names)?
+        && fetch(store, &names.deleted, key)?.is_none()
+        && let Some(bytes) = fetch(store, &names.shared, key)?
+    {
+        return decode(&bytes).map(Some);
     }
     Ok(None)
 }

@@ -2,6 +2,9 @@ import Foundation
 import LocalAuthentication
 import Security
 import UIKit
+#if canImport(NativeShell)
+import NativeShell
+#endif
 
 public struct SecureStorageHostError: Error, LocalizedError {
     public let code: String
@@ -19,9 +22,7 @@ public enum SecureStorageHost {
 
     public static func handle(_ name: String, data: Any?) throws -> Any? {
         let call = data as? [String: Any] ?? [:]
-        let options = call["options"] as? [String: Any] ?? [:]
-        try refuseUnsupported(options["ios"] as? [String: Any] ?? [:])
-        let store = Store(options: options)
+        let store = try Store(options: call["options"] as? [String: Any] ?? [:])
         switch name {
         case "secureStorage.read":
             let key = try keyOf(call)
@@ -33,29 +34,22 @@ public enum SecureStorageHost {
             try store.delete(try keyOf(call))
             return nil
         case "secureStorage.containsKey":
-            return ["present": try store.read(try keyOf(call)) != nil]
+            return ["present": try store.contains(try keyOf(call))]
         case "secureStorage.readAll":
             return ["entries": try store.readAll().map { ["key": $0.key, "value": $0.value] }]
         case "secureStorage.deleteAll":
             try store.deleteAll()
             return nil
         case "secureStorage.protectedDataAvailable":
-            return ["available": UIApplication.shared.isProtectedDataAvailable]
+            return ["available": protectedDataAvailable()]
         default:
             throw SecureStorageHostError(code: "ERR_SECURE_STORAGE_NOT_AVAILABLE", detail: "unknown handler")
         }
     }
 
-    private static func refuseUnsupported(_ ios: [String: Any]) throws {
-        let flags = ios["accessControlFlags"] as? [String] ?? []
-        let unsupported = !flags.isEmpty
-            || ios["groupId"] as? String != nil
-            || (ios["authenticationUI"] as? String).map { $0 != "fail" && $0 != "skip" } ?? false
-        if unsupported {
-            throw SecureStorageHostError(
-                code: "ERR_SECURE_STORAGE_NOT_AVAILABLE",
-                detail: "this host builds no access control, access group or prompt; remove those options")
-        }
+    private static func protectedDataAvailable() -> Bool {
+        let ask = { MainActor.assumeIsolated { UIApplication.shared.isProtectedDataAvailable } }
+        return Thread.isMainThread ? ask() : DispatchQueue.main.sync(execute: ask)
     }
 
     private static func keyOf(_ call: [String: Any]) throws -> String {
@@ -75,13 +69,21 @@ public enum SecureStorageHost {
 
 private struct Store {
     let service: String
+    let group: String?
     let accessible: CFString
     let synchronizable: Bool
+    let flags: SecAccessControlCreateFlags
+    let authenticationUI: String?
+    let prompt: String?
 
-    init(options: [String: Any]) {
+    init(options: [String: Any]) throws {
         let ios = options["ios"] as? [String: Any] ?? [:]
-        service = ios["accountName"] as? String ?? "nsh_secure_storage"
+        service = ios["accountName"] as? String ?? options["storeName"] as? String ?? "nsh_secure_storage"
+        group = ios["groupId"] as? String
         synchronizable = ios["synchronizable"] as? Bool ?? false
+        authenticationUI = ios["authenticationUI"] as? String
+        prompt = ios["operationPrompt"] as? String
+        flags = try Store.flags(ios["accessControlFlags"] as? [String] ?? [])
         switch ios["accessibility"] as? String ?? "unlockedThisDevice" {
         case "passcode": accessible = kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly
         case "unlocked": accessible = kSecAttrAccessibleWhenUnlocked
@@ -91,20 +93,51 @@ private struct Store {
         }
     }
 
-    private func query(_ key: String) -> [String: Any] {
-        [
+    private static func flags(_ names: [String]) throws -> SecAccessControlCreateFlags {
+        let known: [String: SecAccessControlCreateFlags] = [
+            "devicePasscode": .devicePasscode, "biometryAny": .biometryAny,
+            "biometryCurrentSet": .biometryCurrentSet, "userPresence": .userPresence,
+            "or": .or, "and": .and, "applicationPassword": .applicationPassword,
+            "privateKeyUsage": .privateKeyUsage,
+        ]
+        return try names.reduce(into: []) { flags, name in
+            guard let flag = known[name] else {
+                throw SecureStorageHostError(
+                    code: "ERR_SECURE_STORAGE_NOT_AVAILABLE", detail: "this host has no access control flag \(name)")
+            }
+            flags.insert(flag)
+        }
+    }
+
+    private func scope() -> [String: Any] {
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: key,
             kSecAttrSynchronizable as String: kSecAttrSynchronizableAny,
         ]
+        if let group { query[kSecAttrAccessGroup as String] = group }
+        return query
+    }
+
+    private func query(_ key: String) -> [String: Any] {
+        var query = scope()
+        query[kSecAttrAccount as String] = key
+        return query
+    }
+
+    private func authenticate(_ query: inout [String: Any], mayPrompt: Bool) {
+        let context = LAContext()
+        context.interactionNotAllowed = !mayPrompt || authenticationUI == "fail"
+        if let prompt { context.localizedReason = prompt }
+        query[kSecUseAuthenticationContext as String] = context
+        if authenticationUI == "skip" { query[kSecUseAuthenticationUI as String] = kSecUseAuthenticationUISkip }
     }
 
     func read(_ key: String) throws -> String? {
         var query = query(key)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
-        query[kSecUseAuthenticationContext as String] = noPrompt()
+        authenticate(&query, mayPrompt: true)
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
         if status == errSecItemNotFound { return nil }
@@ -115,16 +148,41 @@ private struct Store {
         return value
     }
 
+    func contains(_ key: String) throws -> Bool {
+        var query = query(key)
+        query[kSecReturnAttributes as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        authenticate(&query, mayPrompt: false)
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        if status == errSecItemNotFound { return false }
+        if status == errSecInteractionNotAllowed { return true }
+        try check(status, key)
+        return true
+    }
+
+    private func protection() throws -> [String: Any] {
+        if flags.isEmpty { return [kSecAttrAccessible as String: accessible] }
+        guard !synchronizable,
+            let control = SecAccessControlCreateWithFlags(kCFAllocatorDefault, accessible, flags, nil)
+        else {
+            throw SecureStorageHostError(
+                code: "ERR_SECURE_STORAGE_NOT_AVAILABLE", detail: "these access control flags cannot be applied")
+        }
+        return [kSecAttrAccessControl as String: control]
+    }
+
     func write(_ key: String, value: String) throws {
-        let data = Data(value.utf8)
-        let update: [String: Any] = [kSecValueData as String: data, kSecAttrAccessible as String: accessible]
-        let updated = SecItemUpdate(query(key) as CFDictionary, update as CFDictionary)
+        var changes = try protection()
+        changes[kSecValueData as String] = Data(value.utf8)
+        changes[kSecAttrSynchronizable as String] = synchronizable
+        var existing = query(key)
+        authenticate(&existing, mayPrompt: true)
+        let updated = SecItemUpdate(existing as CFDictionary, changes as CFDictionary)
         if updated == errSecSuccess { return }
         if updated != errSecItemNotFound { try check(updated, key) }
         var add = query(key)
-        add[kSecValueData as String] = data
-        add[kSecAttrAccessible as String] = accessible
-        add[kSecAttrSynchronizable as String] = synchronizable
+        add.merge(changes) { _, new in new }
         try check(SecItemAdd(add as CFDictionary, nil), key)
     }
 
@@ -134,14 +192,10 @@ private struct Store {
     }
 
     func readAll() throws -> [(key: String, value: String)] {
-        var query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny,
-            kSecReturnAttributes as String: true,
-            kSecMatchLimit as String: kSecMatchLimitAll,
-        ]
-        query[kSecUseAuthenticationContext as String] = noPrompt()
+        var query = scope()
+        query[kSecReturnAttributes as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitAll
+        authenticate(&query, mayPrompt: false)
         var items: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &items)
         if status == errSecItemNotFound { return [] }
@@ -154,13 +208,8 @@ private struct Store {
     }
 
     func deleteAll() throws {
-        for entry in try readAll() { try delete(entry.key) }
-    }
-
-    private func noPrompt() -> LAContext {
-        let context = LAContext()
-        context.interactionNotAllowed = true
-        return context
+        let status = SecItemDelete(scope() as CFDictionary)
+        if status != errSecItemNotFound { try check(status, "") }
     }
 
     private func check(_ status: OSStatus, _ key: String) throws {
@@ -177,3 +226,36 @@ private struct Store {
         throw SecureStorageHostError(code: code, detail: "Security status \(status)\(named)")
     }
 }
+
+#if !SECURE_STORAGE_HOST_TEST
+extension SecureStorageHost {
+    @MainActor
+    public static func register(on app: NshAppView) {
+        let worker = DispatchQueue(label: "nsh.secure-storage.host")
+        for name in names {
+            app.handle(name) { (data: Any?, reply: NshHostReply) in
+                nonisolated(unsafe) let data = data
+                worker.async {
+                    do {
+                        let value = try handle(name, data: data)
+                        reply.resolve(value)
+                    } catch {
+                        reply.reject(error.localizedDescription)
+                    }
+                }
+            }
+        }
+        let changes = [
+            (UIApplication.protectedDataDidBecomeAvailableNotification, true),
+            (UIApplication.protectedDataWillBecomeUnavailableNotification, false),
+        ]
+        for (change, available) in changes {
+            NotificationCenter.default.addObserver(forName: change, object: nil, queue: .main) { [weak app] _ in
+                MainActor.assumeIsolated {
+                    app?.send("secureStorage.protectedDataChanged", ["available": available])
+                }
+            }
+        }
+    }
+}
+#endif

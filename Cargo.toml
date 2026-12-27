@@ -16,6 +16,8 @@ include = [
     "/src/**",
     "/tsx/**",
     "/android/**",
+    "/native/ios/**",
+    "/native/android/SecureStorageHost.kt",
 ]
 
 [package.metadata.nsh.ios.infoPlist]

@@ -16,4 +16,17 @@ for line in sys.stdin:
         print(m["executable"])' "$test")
   xcrun simctl spawn "$udid" "$binary" --test-threads=1 || failed=1
 done
+
+nsh=$(cargo metadata --format-version 1 --manifest-path "$root/Cargo.toml" --filter-platform aarch64-apple-ios-sim \
+  | python3 -I -c 'import json,os,sys
+print(next(os.path.dirname(p["manifest_path"]) for p in json.load(sys.stdin)["packages"] if p["name"] == "nsh-platform-ios"))')
+sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
+host="$root/native/ios/SecureStorageHost.swift"
+xcrun --sdk iphonesimulator swiftc -typecheck -parse-as-library -sdk "$sdk" -target arm64-apple-ios17.0-simulator \
+  -I "$nsh/include" "$nsh/swift/NativeShell.swift" "$host" || failed=1
+xcrun --sdk iphonesimulator swiftc -parse-as-library -D SECURE_STORAGE_HOST_TEST -sdk "$sdk" -target arm64-apple-ios17.0-simulator \
+  -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker "$root/tools/ios-test/test.xcent" \
+  -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __ents_der -Xlinker "$work/test.der" \
+  "$host" "$root/tools/ios-test/HostTest.swift" -o "$work/host-test"
+xcrun simctl spawn "$udid" "$work/host-test" || failed=1
 exit "$failed"

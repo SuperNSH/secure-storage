@@ -12,12 +12,18 @@ for test in ios_keychain ios_protected; do
     | python3 -I -c 'import json,sys
 for line in sys.stdin:
     m = json.loads(line)
+    if m.get("reason") == "compiler-message":
+        sys.stderr.write(m["message"]["rendered"] or "")
     if m.get("reason") == "compiler-artifact" and m.get("executable") and m["target"]["name"] == sys.argv[1]:
         print(m["executable"])' "$test")
   xcrun simctl spawn "$udid" "$binary" --test-threads=1 || failed=1
 done
 
-nsh=$(cargo metadata --format-version 1 --manifest-path "$root/Cargo.toml" --filter-platform aarch64-apple-ios-sim \
+probe="$work/probe"
+mkdir -p "$probe/src"
+: > "$probe/src/lib.rs"
+printf '[package]\nname = "probe"\nversion = "0.0.0"\nedition = "2024"\n[dependencies]\nnsh-platform-ios = "=0.11.1"\n[workspace]\n' > "$probe/Cargo.toml"
+nsh=$(cargo metadata --format-version 1 --manifest-path "$probe/Cargo.toml" --filter-platform aarch64-apple-ios-sim \
   | python3 -I -c 'import json,os,sys
 print(next(os.path.dirname(p["manifest_path"]) for p in json.load(sys.stdin)["packages"] if p["name"] == "nsh-platform-ios"))')
 sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)

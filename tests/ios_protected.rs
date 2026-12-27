@@ -25,7 +25,14 @@ pub fn Watcher() -> impl IntoElement {
 
 #[test]
 fn ios_a_change_posted_on_another_thread_reaches_the_listener() -> Result<(), String> {
-    let config = EngineConfig::new(Root::new::<Watcher>(|| WatcherProps {}));
+    // why: NSH runs apps on a thread of their own, never the iOS main thread.
+    thread::spawn(watch_from_an_engine_thread)
+        .join()
+        .map_err(|_| "the engine thread panicked".to_owned())?
+}
+
+fn watch_from_an_engine_thread() -> Result<(), String> {
+    let config = EngineConfig::new(Root::of::<Watcher>());
     let mut app = Headless::start(config).map_err(|error| error.to_string())?;
     app.wait_for("nothing heard")?;
     thread::spawn(|| {

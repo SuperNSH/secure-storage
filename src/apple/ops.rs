@@ -181,6 +181,10 @@ impl Spec {
         )
     }
 
+    fn in_file_keychain(&self) -> bool {
+        !self.data_protection && !self.synchronizable
+    }
+
     fn matches_any_sync(&self) -> bool {
         self.data_protection
     }
@@ -380,6 +384,7 @@ fn write_one(spec: &Spec, key: &str, value: &str) -> Result<(), SecureStorageErr
         CFData::from_buffer(value.as_bytes())
     };
 
+    date_file_item(spec, keychain.as_ref(), key)?;
     if update_existing(spec, keychain.as_ref(), key, &data)? {
         return Ok(());
     }
@@ -396,29 +401,35 @@ fn write_one(spec: &Spec, key: &str, value: &str) -> Result<(), SecureStorageErr
         );
     }
     match add_item(&add) {
-        0 => set_file_keychain_creation_date(spec, keychain.as_ref(), key),
+        0 => date_file_item(spec, keychain.as_ref(), key).inspect_err(|_| {
+            delete_item(&search_query(spec, keychain.as_ref(), key));
+        }),
         ERR_SEC_DUPLICATE_ITEM => Err(from_status(ERR_SEC_DUPLICATE_ITEM).with_key(key)),
         status => Err(from_status(status)),
     }
 }
 
-fn set_file_keychain_creation_date(
+#[cfg(target_os = "macos")]
+fn date_file_item(
     spec: &Spec,
     keychain: Option<&SecKeychainHandle>,
     key: &str,
 ) -> Result<(), SecureStorageError> {
-    let Some(date) = spec.creation_date else {
-        return Ok(());
-    };
-    if spec.data_protection || spec.synchronizable {
-        return Ok(());
+    match spec.creation_date {
+        Some(date) if spec.in_file_keychain() => {
+            super::creation::apply(search_query(spec, keychain, key), date)
+        }
+        _ => Ok(()),
     }
-    let mut update = Dict::new();
-    put(&mut update, sec!(kSecAttrCreationDate), date_value(date));
-    match update_item(&search_query(spec, keychain, key), &update) {
-        0 => Ok(()),
-        status => Err(from_status(status)),
-    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn date_file_item(
+    _spec: &Spec,
+    _keychain: Option<&SecKeychainHandle>,
+    _key: &str,
+) -> Result<(), SecureStorageError> {
+    Ok(())
 }
 
 fn update_existing(
@@ -673,7 +684,7 @@ fn put_attributes(spec: &Spec, dict: &mut Dict, mode: Mode) -> Result<(), Secure
     if let Some(negative) = spec.is_negative {
         put(dict, sec!(kSecAttrIsNegative), bool_value(negative));
     }
-    if let Some(date) = spec.creation_date {
+    if let Some(date) = spec.creation_date.filter(|_| !spec.in_file_keychain()) {
         put(dict, sec!(kSecAttrCreationDate), date_value(date));
     }
     if let Some(date) = spec.last_modified_date {

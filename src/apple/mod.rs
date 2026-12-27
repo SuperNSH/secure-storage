@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+mod creation;
 mod enclave;
 mod ops;
 #[cfg(target_os = "macos")]

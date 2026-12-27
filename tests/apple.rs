@@ -421,6 +421,28 @@ fn apple_creation_date_is_applied() {
 }
 
 #[test]
+fn apple_creation_date_is_applied_or_nothing_is_stored() {
+    let scratch = ScratchKeychain::create("unset-date");
+    let plain = store(&scratch.path, "nss-unset-date");
+    write(plain, "kept", "old");
+    let mut platform = options(&scratch.path, "nss-unset-date");
+    platform.macos.apple.creation_date =
+        Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(400_000_000_000));
+    let storage = SecureStorage::new(with_platform(platform));
+    for key in ["added", "kept"] {
+        let error = run(storage.write(key, Some("new"), &WriteOptions::default())).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Backend, "{key}");
+    }
+    assert_eq!(
+        read(plain, "added"),
+        None,
+        "a failed first write stores nothing"
+    );
+    assert!(!run(plain.contains_key("added", &Default::default())).unwrap());
+    assert_eq!(read(plain, "kept").as_deref(), Some("old"));
+}
+
+#[test]
 fn apple_persistent_reference_is_returned_when_asked_for() {
     let scratch = ScratchKeychain::create("reference");
     write(store(&scratch.path, "nss-reference"), "k", "the-value");

@@ -90,15 +90,22 @@ fn call_options(
     data: &JsonValue,
 ) -> Result<CallOptions, SecureStorageError> {
     let mut options = CallOptions::default();
-    let Some(block) = data["options"][PLATFORM].as_object() else {
-        return Ok(options);
-    };
     let mut platform: PlatformOptions = storage.resolve(&options);
-    for (name, value) in block {
-        match (name.as_str(), value.as_str()) {
-            _ if value.is_null() => {}
-            ("accountName", Some(account)) => platform = platform.with_store_name(account),
-            _ => return Err(SecureStorageError::new(ErrorKind::NotAvailable)),
+    if let Some(name) = data["options"]["storeName"].as_str() {
+        platform = platform.with_store_name(name);
+    }
+    if let Some(block) = data["options"][PLATFORM].as_object() {
+        for (name, value) in block {
+            match (name.as_str(), value.as_str()) {
+                _ if value.is_null() => {}
+                ("accountName", Some(account)) => platform = platform.with_store_name(account),
+                ("appId", Some(app)) => {
+                    platform.linux.app_id = Some(app.to_owned());
+                    platform.windows.app_id = Some(app.to_owned());
+                    platform.macos.app_id = Some(app.to_owned());
+                }
+                _ => return Err(SecureStorageError::new(ErrorKind::NotAvailable)),
+            }
         }
     }
     options.platform = Some(platform);

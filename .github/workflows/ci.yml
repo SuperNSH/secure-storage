@@ -191,9 +191,11 @@ jobs:
           nsh build 2>&1 | tee build.log
           ! grep -i warn build.log | grep -v 'without a doc comment'
           nsh test
-      - name: Check the demo
+      - name: Check the demo, and test it against a real Secret Service
         working-directory: examples/demo
-        run: nsh check
+        run: |
+          nsh check
+          sh ../../tools/linux-test/entrypoint.sh "timeout 1200 nsh test"
 
   ios-keychain:
     runs-on: macos-latest
@@ -254,6 +256,17 @@ jobs:
           curl -fsSL https://nsh.dev/install.sh | sh
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Make a throwaway default keychain
+        run: |
+          keychain="$RUNNER_TEMP/throwaway.keychain-db"
+          security create-keychain -p "" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "" "$keychain"
+          security list-keychains -d user -s "$keychain"
+          security default-keychain -d user -s "$keychain"
+      - name: The demo keeps its value in the default keychain
+        working-directory: examples/demo
+        run: timeout 2400 nsh test
       - name: Test
         working-directory: tools/keychain-app
         run: |

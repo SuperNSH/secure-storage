@@ -24,6 +24,9 @@ class HostBackend implements StorageBackend {
       ios: options.iOptions ?? null,
       macos: options.mOptions ?? null,
       android: options.aOptions ?? null,
+      linux: options.lOptions ?? null,
+      windows: options.wOptions ?? null,
+      storeName: options.storeName ?? null,
     };
   }
 

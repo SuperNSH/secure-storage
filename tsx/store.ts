@@ -71,12 +71,11 @@ export class SecureStorage {
 
   async deleteAll(): Promise<void> {
     try {
-      const keys = this.listeners.size === 0 ? [] : (await this.backend.readAll()).map((e) => e.key);
       await this.backend.deleteAll();
-      for (const key of keys) this.notify(key, null);
     } catch (error) {
       throw asStorageError(error);
     }
+    for (const key of [...this.listeners.keys()]) this.notify(key, null);
   }
 
   registerListener({ key, listener }: { key: string; listener: ValueListener }): () => void {

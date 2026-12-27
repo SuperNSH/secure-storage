@@ -1,10 +1,20 @@
 import { host, mount, signal, Text, View } from "nsh";
 import { SecureStorage, SecureStorageError, useSecureValue } from "nsh-secure-storage";
 import { hostBackend } from "nsh-secure-storage/host";
+import { rustBackend } from "nsh-secure-storage/rust";
+
+const APP_ID = "dev.supernsh.securestorage.demo";
+const STORE = "nsh-secure-storage-demo";
 
 const storage = host.available()
-  ? new SecureStorage({ backend: hostBackend, iOptions: { accountName: "nsh-secure-storage-demo" } })
-  : SecureStorage.memory();
+  ? new SecureStorage({ backend: hostBackend, iOptions: { accountName: STORE } })
+  : new SecureStorage({
+      backend: rustBackend,
+      storeName: STORE,
+      mOptions: { appId: APP_ID },
+      lOptions: { appId: APP_ID },
+      wOptions: { appId: APP_ID },
+    });
 
 const status = signal("idle");
 
@@ -24,7 +34,7 @@ function App() {
     <View class="flex-1 gap-3 p-4">
       <Text testID="title" class="text-foreground">nsh-secure-storage demo</Text>
       <Text testID="embedded" class="text-muted-foreground">
-        {host.available() ? "embedded: the host's store" : "standalone: a memory store"}
+        {host.available() ? "embedded: the host's store" : "standalone: this system's secret store"}
       </Text>
       <Text testID="status" class="text-foreground">{status()}</Text>
       <Text testID="value" class="text-foreground">

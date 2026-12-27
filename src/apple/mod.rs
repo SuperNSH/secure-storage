@@ -1,3 +1,4 @@
+mod enclave;
 mod ops;
 #[cfg(target_os = "macos")]
 mod prompt;
@@ -116,6 +117,11 @@ impl Backend for AppleBackend {
     #[cfg(target_os = "ios")]
     fn is_protected_data_available(&self) -> bool {
         protected::is_available()
+    }
+
+    #[cfg(target_os = "ios")]
+    fn protected_data_available<'a>(&'a self) -> BackendFuture<'a, bool> {
+        Box::pin(async { run(protected::query).await.unwrap_or(true) })
     }
 
     #[cfg(target_os = "ios")]

@@ -22,7 +22,7 @@ fn block_on<T>(future: impl Future<Output = T>) -> T {
 
 fn restart_daemon() {
     let killed = Command::new("pkill")
-        .args(["-f", "gnome-keyring-daemon"])
+        .args(["-x", "gnome-keyring-d"])
         .status()
         .expect("pkill runs");
     assert!(killed.success(), "a daemon was running");

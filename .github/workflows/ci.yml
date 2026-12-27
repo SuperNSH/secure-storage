@@ -72,12 +72,22 @@ jobs:
           save-cache: ${{ github.ref == 'refs/heads/master' }}
           pr-comment: false
       - run: cargo clippy -p nsh-secure-storage --all-targets --all-features -- -D warnings
+      - name: Make a throwaway default keychain
+        if: runner.os == 'macOS'
+        run: |
+          keychain="$RUNNER_TEMP/throwaway.keychain-db"
+          security create-keychain -p "" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "" "$keychain"
+          security list-keychains -d user -s "$keychain"
+          security default-keychain -d user -s "$keychain"
+          echo "NSH_SECURE_STORAGE_DEFAULT_KEYCHAIN_TESTS=1" >> "$GITHUB_ENV"
       - name: Test
         if: runner.os != 'Linux'
         run: cargo test -p nsh-secure-storage --all-features --no-fail-fast
       - name: Test against a real Secret Service
         if: runner.os == 'Linux'
-        run: sh tools/linux-test/entrypoint.sh "timeout 600 cargo test -p nsh-secure-storage --all-features --no-fail-fast -- --skip linux_secret_service_locked_keyring" "timeout 300 cargo test -p nsh-secure-storage --all-features --test linux_locked_keyring"
+        run: sh tools/linux-test/entrypoint.sh "timeout 600 cargo test -p nsh-secure-storage --all-features --no-fail-fast -- --skip linux_secret_service_locked_keyring --skip linux_prompt_ --skip linux_restart_" "timeout 300 cargo test -p nsh-secure-storage --all-features --test linux_locked_keyring" "timeout 300 cargo test -p nsh-secure-storage --all-features --test linux_prompt" "timeout 300 cargo test -p nsh-secure-storage --all-features --test linux_restart"
       - name: The Rust example, checked and tested
         working-directory: examples/rust-app
         run: |

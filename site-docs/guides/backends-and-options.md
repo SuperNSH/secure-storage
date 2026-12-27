@@ -23,11 +23,11 @@ The host backend needs a host that answers those calls, and the app must ask for
 
 A `capabilities` block turns off what it does not list, including HTTP and opening URLs. Add those too if your app needs them.
 
-Embedding hosts for [iOS](https://github.com/SuperNSH/secure-storage/blob/master/native/ios/SecureStorageHost.swift) and [Android](https://github.com/SuperNSH/secure-storage/blob/master/native/android/SecureStorageHost.kt) are in the repository. Neither has been run on a device. The iOS host refuses access control flags and access groups.
+Embedding hosts for [iOS](https://github.com/SuperNSH/secure-storage/blob/master/native/ios/SecureStorageHost.swift) and [Android](https://github.com/SuperNSH/secure-storage/blob/master/native/android/SecureStorageHost.kt) are in the repository. CI runs them on a simulator and an emulator, not in a host app or on a device. On macOS, Windows and Linux a Rust host answers with `answer_host_call`.
 
 ## Options
 
-The Rust backend in TSX applies the Apple options and Android's `resetOnError`. `mOptions` values override `iOptions` values when both are set. There are no TSX options for Linux, Windows or the web.
+TSX has `iOptions`, `mOptions`, `aOptions`, `lOptions`, `wOptions`, `webOptions` and `storeName`, a name for the store on every platform. `mOptions` values override `iOptions` values on macOS only.
 
 Rust options are built from `default()` and then changed field by field.
 
@@ -61,10 +61,10 @@ The default Apple accessibility is `unlockedThisDevice`. `synchronizable` puts a
 ## Biometric protection
 
 - **Apple:** set `accessControlFlags` (`access_control_flags`), for example `biometryAny`.
-- **Android:** only from Rust. Set `options.platform.android.enforce_biometrics` or `require_biometrics_per_operation`.
+- **Android:** set `aOptions.enforceBiometrics` or `requireBiometricsPerOperation` (`options.platform.android` in Rust).
 
-The crate declares `USE_BIOMETRIC` on Android and a default `NSFaceIDUsageDescription` on iOS. Override the wording under `ios.infoPlist`. No biometric prompt has been run on a device.
+The crate declares `USE_BIOMETRIC` on Android and a default `NSFaceIDUsageDescription` on iOS. Override the wording under `ios.infoPlist`. No biometric prompt has been run. CI runs the screen-lock PIN prompt on emulators.
 
 ## Protected data
 
-`isCupertinoProtectedDataAvailable` asks whether protected data can be read now. With `rustBackend`, `onCupertinoProtectedDataAvailabilityChanged` throws `ERR_SECURE_STORAGE_NOT_AVAILABLE`. The host backend sends the event from the host.
+`isCupertinoProtectedDataAvailable` asks whether protected data can be read now. `onCupertinoProtectedDataAvailabilityChanged` reports changes on iOS. Elsewhere it never fires. With the host backend the host sends the event.

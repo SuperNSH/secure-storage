@@ -18,7 +18,7 @@ summary: Public exports of nsh-secure-storage in both languages.
 
 - **Store:** `SecureStorage` with `memory`, `write`, `read`, `containsKey`, `delete`, `readAll`, `deleteAll`, `registerListener`, `unregisterListener`, `unregisterAllListenersForKey`, `unregisterAllListeners`, `listenerCount`, `isCupertinoProtectedDataAvailable`, `onCupertinoProtectedDataAvailabilityChanged`. Types: `SecureStorageConfig`, `ValueListener`.
 - **Reactive:** `useSecureValue`, `SecureValue`, `SecureValueState`, `UseSecureValueOptions`.
-- **Options types:** `SecureStorageOptions`, `IOSOptions`, `MacOSOptions`, `AndroidOptions`, `LinuxOptions`, `WindowsOptions`, `WebOptions`, `Accessibility`, `AccessControlFlag`.
+- **Options types:** `SecureStorageOptions`, `AppleOptions`, `IOSOptions`, `MacOSOptions`, `AndroidOptions`, `LinuxOptions`, `WindowsOptions`, `WebOptions`, `Accessibility`, `AccessControlFlag`.
 - **Errors:** `SecureStorageError`, `SecureStorageErrorCode`, `storageError`, `asStorageError`, `checkKey`.
 - **Backend types:** `BackendFactory`, `StorageBackend`, `StoredEntry`, `MemoryOptions`.
 

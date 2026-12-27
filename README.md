@@ -12,6 +12,8 @@ What it does:
 - Offers listeners and a reactive `useSecureValue` read in TSX.
 - Serves signed TSX packages through the host's `secureStorage.*` handlers, with no Rust crate.
 
+On macOS, an unsigned or ad-hoc signed app has no data protection keychain, so the store uses the login keychain. Sign with a `keychain-access-groups` entitlement to use the data protection keychain. On Linux each app has its own items, named by `linux.app_id`, the program name or the NSH app id.
+
 `docs/parity.md` maps the upstream API to this one. `docs/decisions.md` records why each backend was chosen.
 
 ## Install
@@ -28,7 +30,7 @@ The TSX imports are `nsh-secure-storage`, `nsh-secure-storage/host`, `nsh-secure
 
 ## Try the demo
 
-The demo in `examples/demo` stores a value through the host's `secureStorage.*` handlers when it is embedded, and in memory when it runs standalone. Open it on the web at https://supernsh.github.io/secure-storage/, or download a build of the latest `master`:
+The demo in `examples/demo` stores a value through the host's `secureStorage.*` handlers when it is embedded, and in this system's secret store when it runs standalone. Open it on the web at https://supernsh.github.io/secure-storage/, or download a build of the latest `master`:
 
 | Platform | Download |
 |---|---|
@@ -112,7 +114,7 @@ Each backend is chosen by an explicit import, so a bundle never pulls in a platf
 | `nsh-secure-storage/memory` | Memory, with `memoryBackend({ initialValues, readDelayMs })` | Tests, and data that should not persist |
 | `nsh-secure-storage` | `SecureStorage.memory()` | The same memory store, with no extra import |
 
-The host protocol, for anyone who writes a host in another language. Each call carries `options: { ios, macos, android }`, the store's platform options.
+The host protocol, for anyone who writes a host in another language. Each call carries `options: { ios, macos, android, linux, windows, storeName }`, the store's options.
 
 | Handler | Data | Reply |
 |---|---|---|
@@ -151,12 +153,12 @@ A refused host capability passes through as `ERR_ACCESS_DENIED`.
 | Platform | Store | State |
 |---|---|---|
 | macOS | Keychain, through the Apple backend | Built and tested on a throwaway file keychain, including a 1 MiB round trip. |
-| iOS | Keychain, through the Apple backend | Run on a booted iOS simulator with a throwaway entitlement: the four `tests/ios_keychain.rs` tests cover write/update/delete, account-scoped `read_all`/`delete_all`, accessibility levels and a 1 MiB value. Not run on a device. |
-| iOS embedding | `native/ios/SecureStorageHost.swift` | Typechecked against the iOS SDK. Not run in a host app. |
-| Android | AndroidKeyStore and a `no_backup` file, through the crate | Store logic tested on every host against a fake Keystore; JNI code cross-checked for the Android target. Not run on a device. |
-| Android embedding | `native/android/SecureStorageHost.kt` | Compiled against `android-37.0`. Not run on a device. |
+| iOS | Keychain, through the Apple backend | Builds and passes tests in CI on a simulator, through Rust and TSX. Not yet tried on a real device. |
+| iOS embedding | `native/ios/SecureStorageHost.swift` | CI typechecks it with NSH's Swift sources and runs its Keychain calls on a simulator. Not run in a host app. |
+| Android | AndroidKeyStore and a `no_backup` file, through the crate | Builds and passes tests in CI on API 29 and 35 emulators, including a screen-lock prompt. Biometrics not run. Not yet tried on a real device. |
+| Android embedding | `native/android/SecureStorageHost.kt` | CI runs it against AndroidKeyStore on API 29 and 35 emulators. Not run in a host app. |
 | Linux | Secret Service, through the crate | Tested against a real gnome-keyring in CI: round trip, scoped `read_all` and `delete_all`, 1 MiB, locked and missing service. |
-| Windows | Credential Manager and an AES-GCM file, through the crate | Tested against `keyring-core`'s mock store. The real Credential Manager has not been run. |
+| Windows | Credential Manager and an AES-GCM file, through the crate | Builds and passes tests in CI, including a round trip through the real Credential Manager. Not yet tried on a real device. |
 | Web | WebCrypto and IndexedDB, through the crate | Browser-tested for the basic calls and a reload. No real secret store: see `docs/platforms.md`. |
 
 See [`docs/platforms.md`](docs/platforms.md) for the details behind each row.
@@ -171,15 +173,16 @@ CI runs on every push to `master`, on pull requests, and on a manual dispatch:
 - **Rust** on Linux, macOS and Windows: Clippy with `-D warnings` over all targets, and the test suite. On Linux the suite runs under gnome-keyring with the real Secret Service tests.
 - **Package**: `scripts/publish-crates.sh verify` and `scripts/check-nsh-add.sh`, which installs the packaged `.crate` into a fresh TSX app with `nsh add --path` and checks all four exports.
 - **Cross-check** for iOS, the iOS simulator, Android and wasm: Clippy for each target.
-- **TypeScript**: `nsh check`, `nsh build` with no warnings, and `nsh test` in `examples/tsx-app`, plus `nsh check` in `examples/demo`.
-- **iOS keychain**: the crate's `tests/ios_keychain.rs` runs on a booted simulator with a throwaway entitlement.
+- **TypeScript**: `nsh check`, `nsh build` with no warnings, and `nsh test` in `examples/tsx-app`, plus `nsh check` and `nsh test` in `examples/demo` against gnome-keyring.
+- **iOS keychain**: the Apple tests, the Swift host and `tools/device-app` run on a booted simulator.
+- **Android emulator**: the Kotlin host and `tools/device-app` run on API 29 and 35.
 - **Android dex**: `native/android/build-dex.sh` rebuilds `classes.dex`, and the job fails if it differs from the checked-in file.
-- **macOS runner**: `nsh test` on `tools/keychain-app` saves, reads and removes a value through the Rust backend in a throwaway file keychain.
+- **macOS runner**: `nsh test` on `examples/demo` and `tools/keychain-app` runs the Rust backend against throwaway keychains.
 - **Web runner**: `nsh test --target web` on `tools/web-app` drives the Rust backend, WebCrypto and IndexedDB in headless Chrome.
 - **Demo**, on `master` only (or a manual dispatch with `demo: true`): `examples/demo` is packaged for macOS, Linux and Windows (x86_64 and arm64), the iOS simulator, Android and web, and the `latest` release is replaced with those nine builds. The Apple builds are added when they are done; until then the release keeps the previous ones. The Android build's libraries are checked for 16 KB page alignment.
 - **Pages**, on `master` only: the demo's web build is deployed to GitHub Pages.
 
-No bridge has run on a real device or desktop session in CI: runtime behavior of the platform bridges stays unverified on real hardware. [`docs/platforms.md`](docs/platforms.md) tracks the evidence.
+No bridge has run on a real device: runtime behavior of the platform bridges stays unverified on real hardware. [`docs/platforms.md`](docs/platforms.md) tracks the evidence.
 
 ## Layout
 
@@ -190,6 +193,7 @@ No bridge has run on a real device or desktop session in CI: runtime behavior of
 - `examples/tsx-app/`: the TSX test app and `nsh test` suite.
 - `examples/rust-app/`: the Rust example and `Headless` test.
 - `tools/keychain-app/`: the macOS keychain test harness.
+- `tools/device-app/`, `tools/android-test/`, `tools/ios-test/`: the emulator and simulator tests.
 - `tools/web-app/`: the browser test harness.
 - `native/`: the iOS and Android embedding hosts, and the biometric dex source.
 - `docs/`: the brief, goals, parity, decisions and platform notes.

@@ -44,6 +44,9 @@ pub(super) async fn load_or_create_key(
     if let Some(key) = db.get_key(store).await? {
         return Ok(key);
     }
+    if !db.entries(store).await?.is_empty() {
+        return Err(SecureStorageError::new(ErrorKind::KeyMissing));
+    }
     let candidate = generate().await?;
     if db.add_key(store, &candidate).await? {
         return Ok(candidate);
@@ -111,10 +114,4 @@ fn gcm_params(iv: &[u8], aad: &[u8]) -> AesGcmParams {
     let aad = Uint8Array::from(aad);
     params.set_additional_data(aad.unchecked_ref::<Object>());
     params
-}
-
-pub(super) fn log_undecryptable(key: &str) {
-    web_sys::console::warn_1(&JsValue::from_str(&format!(
-        "nsh-secure-storage: the entry {key:?} cannot be decrypted, so it reads as absent (ERR_SECURE_STORAGE_CORRUPT)"
-    )));
 }

@@ -43,7 +43,9 @@ impl Backend for WebBackend {
         Box::pin(async move {
             let store = prepare(options)?;
             let db = db::Db::open(store).await?;
-            let cipher_key = crypto::load_or_create_key(&db, store).await?;
+            let cipher_key = crypto::load_or_create_key(&db, store)
+                .await
+                .map_err(|error| error.with_key(key))?;
             let record =
                 crypto::seal(&cipher_key, &crypto::aad(store, key), value.as_bytes()).await?;
             db.put_entry(store, key, &record).await
@@ -70,7 +72,7 @@ impl Backend for WebBackend {
         Box::pin(async move {
             let store = prepare(options)?;
             let db = db::Db::open(store).await?;
-            Ok(read_one(&db, store, key).await?.is_some())
+            Ok(db.get_entry(store, key).await?.is_some())
         })
     }
 
@@ -100,10 +102,8 @@ impl Backend for WebBackend {
             }
             let cipher_key = db.get_key(store).await?;
             for (key, record) in entries {
-                let opened = open_record(cipher_key.as_ref(), store, &key, &record).await;
-                if let Some(value) = opened {
-                    values.insert(key, value);
-                }
+                let value = open_record(cipher_key.as_ref(), store, &key, &record).await?;
+                values.insert(key, value);
             }
             Ok(values)
         })
@@ -130,7 +130,9 @@ async fn read_one(
         return Ok(None);
     };
     let cipher_key = db.get_key(store).await?;
-    Ok(open_record(cipher_key.as_ref(), store, key, &record).await)
+    open_record(cipher_key.as_ref(), store, key, &record)
+        .await
+        .map(Some)
 }
 
 async fn open_record(
@@ -138,13 +140,10 @@ async fn open_record(
     store: &str,
     key: &str,
     record: &[u8],
-) -> Option<Zeroizing<String>> {
-    let opened = match cipher_key {
-        Some(cipher_key) => crypto::open(cipher_key, &crypto::aad(store, key), record).await,
-        None => None,
-    };
-    if opened.is_none() {
-        crypto::log_undecryptable(key);
-    }
-    opened
+) -> Result<Zeroizing<String>, SecureStorageError> {
+    let cipher_key =
+        cipher_key.ok_or_else(|| SecureStorageError::new(ErrorKind::KeyMissing).with_key(key))?;
+    crypto::open(cipher_key, &crypto::aad(store, key), record)
+        .await
+        .ok_or_else(|| SecureStorageError::new(ErrorKind::Corrupt).with_key(key))
 }

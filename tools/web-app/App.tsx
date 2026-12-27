@@ -8,6 +8,11 @@ function errorText(error: unknown): string {
   return `error ${code ?? "unknown"}`;
 }
 
+async function tamper(name: string) {
+  host.post(name);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+}
+
 function App() {
   const status = signal("idle");
 
@@ -37,6 +42,9 @@ function App() {
     ["Write nul", async () => { await store.write("bad\u0000key", "x"); return "nul written"; }],
     ["Reload", async () => { host.post("page.reload"); return "reloading"; }],
     ["Slow timers", async () => { host.post("page.slow-timers"); return "timers slowed"; }],
+    ["Abort writes", async () => { host.post("page.abort-writes"); return "writes abort"; }],
+    ["Drop key", async () => { await tamper("page.drop-key"); return "key dropped"; }],
+    ["Damage values", async () => { await tamper("page.damage-values"); return "values damaged"; }],
   ];
 
   return (

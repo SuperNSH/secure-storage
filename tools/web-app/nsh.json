@@ -6,7 +6,10 @@
   "capabilities": {
     "host": [
       "page.reload",
-      "page.slow-timers"
+      "page.slow-timers",
+      "page.abort-writes",
+      "page.drop-key",
+      "page.damage-values"
     ],
     "statusBar": true
   },

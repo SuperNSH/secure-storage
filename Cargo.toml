@@ -110,6 +110,7 @@ windows-sys = { version = "0.61.2", features = [
 ] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+gtk4 = "0.11"
 secret-service = "5.2.0"
 zbus = "5.19.0"
 zbus-secret-service-keyring-store = { version = "1.0.1", default-features = false, features = ["rt-async-io-crypto-rust"] }

@@ -16,6 +16,7 @@ fn block_on<T>(future: impl Future<Output = T>) -> T {
 fn storage(account: &str) -> SecureStorage {
     let mut platform = PlatformOptions::default();
     platform.linux.account_name = account.to_owned();
+    platform.linux.app_id = Some("com.example.test".to_owned());
     let mut options = SecureStorageOptions::default();
     options.platform = platform;
     SecureStorage::with_backend(Arc::new(LinuxBackend::system()), options)

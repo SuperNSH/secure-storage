@@ -25,6 +25,7 @@ fn block_on<T>(future: impl Future<Output = T>) -> T {
 fn storage(account: &str) -> SecureStorage {
     let mut platform = PlatformOptions::default();
     platform.linux.account_name = account.to_owned();
+    platform.linux.app_id = Some("com.example.test".to_owned());
     let mut options = SecureStorageOptions::default();
     options.platform = platform;
     SecureStorage::with_backend(Arc::new(LinuxBackend::system()), options)
@@ -147,4 +148,44 @@ fn linux_secret_service_one_mib_round_trips() {
         .collect();
     write(store, "big", &value).unwrap();
     assert_eq!(read(store, "big").unwrap().as_deref(), Some(value.as_str()));
+}
+
+fn old_item(account: &str, key: &str) -> keyring_core::Entry {
+    use keyring_core::api::CredentialStoreApi;
+    zbus_secret_service_keyring_store::Store::new()
+        .expect("the Secret Service answers")
+        .build(account, key, None)
+        .expect("an entry builds")
+}
+
+#[test]
+fn linux_secret_service_old_shared_items_are_read_and_never_deleted() {
+    if !enabled() {
+        return;
+    }
+    let name = unique("migration");
+    old_item(&name, "token").set_secret(b"old token").unwrap();
+    old_item(&name, "kept").set_secret(b"old kept").unwrap();
+    let store = storage(&name);
+    let _clean = Cleanup(store);
+    assert_eq!(read(store, "token").unwrap().as_deref(), Some("old token"));
+    write(store, "token", "new token").unwrap();
+    assert_eq!(read(store, "token").unwrap().as_deref(), Some("new token"));
+    block_on(store.delete("token", &Default::default())).unwrap();
+    assert_eq!(read(store, "token").unwrap(), None);
+    assert_eq!(read(store, "kept").unwrap().as_deref(), Some("old kept"));
+    block_on(store.delete_all(&Default::default())).unwrap();
+    assert!(
+        block_on(store.read_all(&Default::default()))
+            .unwrap()
+            .is_empty()
+    );
+    for (key, value) in [("token", "old token"), ("kept", "old kept")] {
+        assert_eq!(
+            old_item(&name, key).get_secret().unwrap(),
+            value.as_bytes(),
+            "the shared item is still there"
+        );
+        old_item(&name, key).delete_credential().unwrap();
+    }
 }

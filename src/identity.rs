@@ -1,5 +1,5 @@
 pub(crate) fn nsh_app_id() -> Option<String> {
-    let dir = nsh_core::app_dirs::data_dir()?;
+    let dir = nsh_core::data_dir()?;
     let name = dir.file_name()?.to_str()?.to_owned();
     valid(name).filter(|name| name != "default")
 }

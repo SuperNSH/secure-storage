@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.6.0] - 2026-12-28
+
+- **Breaking:** Linux files items per app. Old items are still read and never deleted, so other apps of this library can read them while `read_shared_items` is on.
+- **Breaking:** Linux: an unanswered keyring prompt fails with `LOCKED` after 2 minutes. The write itself can still finish later.
+- **Breaking:** macOS: a process without the data protection entitlement uses the login keychain. `loginKeychainFallback: false` restores the error, and `accessibility: "passcode"` never falls back.
+- **Breaking:** web: a damaged entry is `CORRUPT` and a lost key is `KEY_MISSING`; both used to read as absent.
+- **Breaking:** embedded iOS apps: `useSecureEnclave`, `shouldReturnPersistentReference`, `previousAccountName` and `previousGroupId` are `NOT_AVAILABLE` instead of being ignored.
+- Apple: a write applies its access control, accessibility and `synchronizable` to an existing item. Creation date, modification date, persistent reference and Secure Enclave options work. In a macOS file keychain the system sets the modification date itself.
+- Android: turning protection or StrongBox on re-encrypts stored values under a new key, and turning it off no longer sticks at `LOCKED`.
+- Android: below API 30, `biometricOrDeviceCredential` confirms with the screen lock. `strongBiometricOnly` is `NOT_AVAILABLE` below API 28.
+- Windows: `windows.reset_on_error` resets the store; the Android flag no longer applies there.
+- TSX: store options reach every platform, `deleteAll` no longer reads first, and listeners hear null for every listened key.
+- New: `storeName`, `lOptions`, `wOptions`, `webOptions` and the full Apple and Android options in TSX; `answer_host_call` for macOS, Windows and Linux embedders; `register` in the iOS and Android hosts; `protected_data_available`.
+- Not tested: biometrics, and the macOS data protection keychain in a signed app.
+- The iOS Keychain test passed locally in a simulator on 2026-12-28. On GitHub it reached its 30-minute limit while still building.
+
 ## [0.5.0] - 2026-12-27
 
 - Require NSH 0.11.1.

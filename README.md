@@ -51,7 +51,7 @@ The demo in `examples/demo` stores a value through the host's `secureStorage.*` 
 
 ```toml
 [dependencies]
-nsh-secure-storage = "0.5"
+nsh-secure-storage = "0.6"
 ```
 
 ```rust

@@ -1,5 +1,6 @@
 import { expect, open, test } from "nsh/test";
-import { SecureStorage } from "nsh-secure-storage";
+import { SecureStorage, storageError } from "nsh-secure-storage";
+import { memoryBackend } from "nsh-secure-storage/memory";
 
 const line = (texts: string[], prefix: string) => texts.find((t) => t.startsWith(prefix)) ?? "";
 
@@ -79,4 +80,17 @@ test("the screen's texts show the stored state", async () => {
   const app = await open("../App.tsx", { clock: {} });
   await app.waitFor("text:/^beta none/");
   expect(line(app.texts(), "beta").startsWith("beta none")).toBe(true);
+});
+
+test("deleteAll wipes a store whose values cannot be read", async () => {
+  const backend = memoryBackend({ initialValues: { token: "old" } })({});
+  Object.assign(backend, {
+    readAll: () => Promise.reject(storageError("ERR_SECURE_STORAGE_CORRUPT")),
+  });
+  const store = new SecureStorage({ backend: () => backend });
+  const heard: (string | null)[] = [];
+  store.registerListener({ key: "token", listener: (value) => heard.push(value) });
+  await store.deleteAll();
+  expect(heard).toEqual([null]);
+  expect(await store.containsKey({ key: "token" })).toBe(false);
 });

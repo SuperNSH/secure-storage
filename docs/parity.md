@@ -17,7 +17,7 @@ The reference is `flutter_secure_storage` 11.2.0. Names are upstream's, in camel
 | `unregisterAllListenersForKey` | `unregisterAllListenersForKey({ key })` | `unregister_all_listeners_for_key(key)` | |
 | `unregisterAllListeners` | `unregisterAllListeners()` | `unregister_all_listeners()` | |
 | `isCupertinoProtectedDataAvailable()` | `isCupertinoProtectedDataAvailable()` | `is_protected_data_available()` | Always `true` off iOS. |
-| `onCupertinoProtectedDataAvailabilityChanged(listener)` | same | `on_protected_data_change(listener)` | The Rust backend has no event source, so the TSX Rust backend reports it as unavailable. |
+| `onCupertinoProtectedDataAvailabilityChanged(listener)` | same | `on_protected_data_change(listener)` | Fires on iOS only. |
 | `setMockInitialValues(values)` | `SecureStorage.memory(values)` | `SecureStorage::with_initial_values(values)` | For tests. |
 
 The TypeScript methods take one object, so options and keys cannot be confused. The crate takes per-call options, as upstream does.

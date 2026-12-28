@@ -101,3 +101,43 @@ test("a value written by one page is read by the next load of it", async () => {
   await app.press("role:button[Read]");
   await app.waitFor("text:read [s3cret-test-value]");
 });
+
+test("a write whose transaction aborts is an error, not a success", async () => {
+  const app = await fresh();
+  await app.press("role:button[Write]");
+  await app.waitFor("text:written");
+  await app.press("role:button[Abort writes]");
+  await app.waitFor("text:writes abort");
+  await app.press("role:button[Write]");
+  await app.waitFor("text:error ERR_SECURE_STORAGE_BACKEND");
+});
+
+test("a damaged entry is an error, not an absent value", async () => {
+  const app = await fresh();
+  await app.press("role:button[Write]");
+  await app.waitFor("text:written");
+  await app.press("role:button[Damage values]");
+  await app.waitFor("text:values damaged");
+  await app.press("role:button[Read]");
+  await app.waitFor("text:error ERR_SECURE_STORAGE_CORRUPT");
+  await app.press("role:button[List]");
+  await app.waitFor("text:error ERR_SECURE_STORAGE_CORRUPT");
+});
+
+test("a lost key is reported, never replaced, and delete all recovers", async () => {
+  const app = await fresh();
+  await app.press("role:button[Write]");
+  await app.waitFor("text:written");
+  await app.press("role:button[Drop key]");
+  await app.waitFor("text:key dropped");
+  await app.press("role:button[Read]");
+  await app.waitFor("text:error ERR_SECURE_STORAGE_KEY_MISSING");
+  await app.press("role:button[Write]");
+  await app.waitFor("text:error ERR_SECURE_STORAGE_KEY_MISSING");
+  await app.press("role:button[Delete all]");
+  await app.waitFor("text:cleared");
+  await app.press("role:button[Write]");
+  await app.waitFor("text:written");
+  await app.press("role:button[Read]");
+  await app.waitFor("text:read [s3cret-test-value]");
+});

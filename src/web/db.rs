@@ -9,7 +9,8 @@ use std::{
 use js_sys::{Array, Uint8Array};
 use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 use web_sys::{
-    CryptoKey, Event, IdbDatabase, IdbKeyRange, IdbObjectStore, IdbRequest, IdbTransactionMode,
+    CryptoKey, Event, IdbDatabase, IdbKeyRange, IdbObjectStore, IdbRequest, IdbTransaction,
+    IdbTransactionMode,
 };
 
 use super::{backend_error, unavailable};
@@ -202,7 +203,14 @@ impl Db {
             .object_store(store_name)
             .map_err(|_| String::new())?;
         let request = request(&os).map_err(|_| String::new())?;
-        Pending::new(request).await
+        if mode == IdbTransactionMode::Readonly {
+            return Pending::new(request).await;
+        }
+        // why: a request can succeed and its transaction still abort at commit, losing the write.
+        let commit = Commit::new(transaction);
+        let value = Pending::new(request).await?;
+        commit.await?;
+        Ok(value)
     }
 }
 
@@ -308,5 +316,58 @@ impl Drop for Pending {
     fn drop(&mut self) {
         self.request.set_onsuccess(None);
         self.request.set_onerror(None);
+    }
+}
+
+struct Commit {
+    transaction: IdbTransaction,
+    shared: Rc<RefCell<Shared>>,
+    _on_complete: Closure<dyn FnMut(Event)>,
+    _on_abort: Closure<dyn FnMut(Event)>,
+}
+
+impl Commit {
+    fn new(transaction: IdbTransaction) -> Self {
+        let shared = Rc::new(RefCell::new(Shared::default()));
+        let on_complete = {
+            let shared = shared.clone();
+            Closure::<dyn FnMut(Event)>::new(move |_: Event| {
+                finish(&shared, Ok(JsValue::UNDEFINED));
+            })
+        };
+        let on_abort = {
+            let shared = shared.clone();
+            Closure::<dyn FnMut(Event)>::new(move |_: Event| finish(&shared, Err(String::new())))
+        };
+        transaction.set_oncomplete(Some(on_complete.as_ref().unchecked_ref()));
+        transaction.set_onabort(Some(on_abort.as_ref().unchecked_ref()));
+        Self {
+            transaction,
+            shared,
+            _on_complete: on_complete,
+            _on_abort: on_abort,
+        }
+    }
+}
+
+impl Future for Commit {
+    type Output = Result<(), String>;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let mut shared = self.shared.borrow_mut();
+        match shared.done.take() {
+            Some(result) => Poll::Ready(result.map(drop)),
+            None => {
+                shared.waker = Some(cx.waker().clone());
+                Poll::Pending
+            }
+        }
+    }
+}
+
+impl Drop for Commit {
+    fn drop(&mut self) {
+        self.transaction.set_oncomplete(None);
+        self.transaction.set_onabort(None);
     }
 }

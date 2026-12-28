@@ -64,8 +64,8 @@ pub async fn save_token(
 | --- | --- | --- |
 | macOS | Keychain | Tested in CI on a temporary file keychain |
 | iOS | Keychain | Tested in CI on a simulator, not on a device |
-| Android | AndroidKeyStore and a file in `no_backup` | Tested against a fake Keystore, not on a device |
-| Windows | Credential Manager key and an encrypted file | Tested against a mock store, not the real Credential Manager |
+| Android | AndroidKeyStore and a file in `no_backup` | Tested in CI on emulators, not on a device |
+| Windows | Credential Manager key and an encrypted file | Tested in CI against Credential Manager |
 | Linux | Secret Service | Tested in CI against gnome-keyring |
 | Web | WebCrypto and IndexedDB | Basic calls tested in headless Chrome |
 

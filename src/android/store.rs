@@ -1,12 +1,30 @@
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::{Path, PathBuf},
+    sync::{Arc, LazyLock, Mutex, PoisonError},
+};
 
 use zeroize::Zeroizing;
 
 use super::{
-    file,
-    keystore::{Keystore, Policy, Sealed, VaultError},
+    file::{self, Stored},
+    keystore::{Keystore, Policy, Protection, Sealed, VaultError},
 };
 use crate::error::{ErrorKind, SecureStorageError};
+
+static LOCKS: LazyLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = LazyLock::new(Mutex::default);
+
+fn lock_of(path: &Path) -> Arc<Mutex<()>> {
+    let mut locks = LOCKS.lock().unwrap_or_else(PoisonError::into_inner);
+    locks.entry(path.to_owned()).or_default().clone()
+}
+
+macro_rules! locked {
+    ($path:ident) => {
+        let lock = lock_of(&$path);
+        let _held = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    };
+}
 
 fn aad(namespace: &str, key: &str) -> Vec<u8> {
     let mut out = Vec::with_capacity(8 + namespace.len() + key.len());
@@ -22,24 +40,34 @@ fn file_of(keystore: &dyn Keystore, policy: &Policy) -> Result<PathBuf, SecureSt
     Ok(file::path(&root, policy.namespace()))
 }
 
-fn key_exists(
+fn current_key(
     keystore: &dyn Keystore,
-    policy: &Policy,
-    key: &str,
-) -> Result<bool, SecureStorageError> {
-    keystore
-        .has_key(policy)
-        .map_err(|error| error.error().with_key(key))
+    wanted: &Policy,
+    stored: &Stored,
+) -> Result<Option<Policy>, VaultError> {
+    let named = wanted.with_alias(stored.alias.clone());
+    if !keystore.has_key(&named)? {
+        return Ok(None);
+    }
+    let protection = match stored.protection {
+        Some(protection) => protection,
+        None => keystore.protection(&named)?,
+    };
+    Ok(Some(named.with_protection(protection)))
 }
 
-fn create_key(
+fn unlocking<T>(
     keystore: &dyn Keystore,
     policy: &Policy,
-    key: &str,
-) -> Result<(), SecureStorageError> {
-    keystore
-        .create_key(policy)
-        .map_err(|error| error.error().with_key(key))
+    op: impl Fn() -> Result<T, VaultError>,
+) -> Result<T, VaultError> {
+    match op() {
+        Err(VaultError::Locked) if policy.user_auth => {
+            keystore.authenticate(policy)?;
+            op()
+        }
+        other => other,
+    }
 }
 
 fn authenticated<T>(
@@ -47,19 +75,64 @@ fn authenticated<T>(
     policy: &Policy,
     op: impl Fn() -> Result<T, VaultError>,
 ) -> Result<T, VaultError> {
-    if !policy.user_auth {
-        return op();
-    }
-    if policy.per_operation {
+    if policy.user_auth && policy.per_operation {
         keystore.authenticate(policy)?;
         return op();
     }
-    match op() {
-        Err(VaultError::Locked) => {
-            keystore.authenticate(policy)?;
-            op()
+    unlocking(keystore, policy, op)
+}
+
+fn rekey(
+    keystore: &dyn Keystore,
+    path: &Path,
+    stored: &Stored,
+    from: &Policy,
+    to: Protection,
+) -> Result<(Stored, Policy), VaultError> {
+    let generation = stored.generation.wrapping_add(1);
+    let new = from
+        .with_alias(Some(from.generation_alias(generation)))
+        .with_protection(to);
+    let mut values = Vec::new();
+    if !stored.entries.is_empty() {
+        if from.user_auth && (from.per_operation || !to.covers(from.protection())) {
+            keystore.authenticate(from)?;
         }
-        other => other,
+        for (key, sealed) in &stored.entries {
+            let aad = aad(from.namespace(), key);
+            let value = unlocking(keystore, from, || keystore.open(from, &aad, sealed))?;
+            values.push((key, value));
+        }
+    }
+    keystore.delete_key(&new)?;
+    keystore.create_key(&new)?;
+    let moved = (|| {
+        if new.per_operation && !values.is_empty() {
+            keystore.authenticate(&new)?;
+        }
+        let mut next = Stored {
+            alias: Some(new.alias()),
+            generation,
+            protection: Some(to),
+            entries: BTreeMap::new(),
+        };
+        for (key, value) in &values {
+            let aad = aad(new.namespace(), key);
+            let sealed = unlocking(keystore, &new, || keystore.seal(&new, &aad, value))?;
+            next.entries.insert((*key).clone(), sealed);
+        }
+        file::save(path, &next).map_err(|_| VaultError::Failed)?;
+        Ok(next)
+    })();
+    match moved {
+        Ok(next) => {
+            let _ = keystore.delete_key(from);
+            Ok((next, new))
+        }
+        Err(error) => {
+            let _ = keystore.delete_key(&new);
+            Err(error)
+        }
     }
 }
 
@@ -70,9 +143,6 @@ fn open_entry(
     sealed: &Sealed,
     prompt: bool,
 ) -> Result<Zeroizing<String>, SecureStorageError> {
-    if !key_exists(keystore, policy, key)? {
-        return Err(SecureStorageError::new(ErrorKind::KeyMissing).with_key(key));
-    }
     let aad = aad(policy.namespace(), key);
     let opened = if prompt {
         authenticated(keystore, policy, || keystore.open(policy, &aad, sealed))
@@ -85,38 +155,88 @@ fn open_entry(
     Ok(Zeroizing::new(text.to_owned()))
 }
 
+fn readable(
+    keystore: &dyn Keystore,
+    wanted: &Policy,
+    path: &Path,
+    stored: Stored,
+    key: &str,
+) -> Result<(Stored, Policy), SecureStorageError> {
+    let failed = |error: VaultError| error.error().with_key(key);
+    let current = current_key(keystore, wanted, &stored)
+        .map_err(failed)?
+        .ok_or_else(|| SecureStorageError::new(ErrorKind::KeyMissing).with_key(key))?;
+    let protection = current.protection();
+    if protection.covers(wanted.protection()) {
+        return Ok((stored, current));
+    }
+    rekey(
+        keystore,
+        path,
+        &stored,
+        &current,
+        protection.union(wanted.protection()),
+    )
+    .map_err(failed)
+}
+
 pub(crate) fn write(
     keystore: &dyn Keystore,
-    policy: &Policy,
+    wanted: &Policy,
     key: &str,
     value: &str,
 ) -> Result<(), SecureStorageError> {
-    let path = file_of(keystore, policy)?;
-    let mut entries = file::load(&path).map_err(|error| error.with_key(key))?;
-    if !key_exists(keystore, policy, key)? {
-        if !entries.is_empty() {
-            return Err(SecureStorageError::new(ErrorKind::KeyMissing).with_key(key));
+    let path = file_of(keystore, wanted)?;
+    locked!(path);
+    let failed = |error: VaultError| error.error().with_key(key);
+    let mut stored = file::load(&path).map_err(|error| error.with_key(key))?;
+    let policy = match current_key(keystore, wanted, &stored).map_err(failed)? {
+        None => {
+            if !stored.entries.is_empty() {
+                return Err(SecureStorageError::new(ErrorKind::KeyMissing).with_key(key));
+            }
+            stored = Stored::default();
+            keystore.create_key(wanted).map_err(failed)?;
+            stored.protection = Some(wanted.protection());
+            wanted.clone()
         }
-        create_key(keystore, policy, key)?;
-    }
+        Some(current) => {
+            let mut target = wanted.protection();
+            target.strongbox |= current.strongbox;
+            if target == current.protection() {
+                stored.protection = Some(target);
+                current
+            } else {
+                let (next, policy) =
+                    rekey(keystore, &path, &stored, &current, target).map_err(failed)?;
+                stored = next;
+                policy
+            }
+        }
+    };
     let aad = aad(policy.namespace(), key);
-    let sealed = authenticated(keystore, policy, || {
-        keystore.seal(policy, &aad, value.as_bytes())
+    let sealed = authenticated(keystore, &policy, || {
+        keystore.seal(&policy, &aad, value.as_bytes())
     })
-    .map_err(|error| error.error().with_key(key))?;
-    entries.insert(key.to_owned(), sealed);
-    file::save(&path, &entries).map_err(|error| error.with_key(key))
+    .map_err(failed)?;
+    stored.entries.insert(key.to_owned(), sealed);
+    file::save(&path, &stored).map_err(|error| error.with_key(key))
 }
 
 pub(crate) fn read(
     keystore: &dyn Keystore,
-    policy: &Policy,
+    wanted: &Policy,
     key: &str,
 ) -> Result<Option<Zeroizing<String>>, SecureStorageError> {
-    let path = file_of(keystore, policy)?;
-    let entries = file::load(&path).map_err(|error| error.with_key(key))?;
-    match entries.get(key) {
-        Some(sealed) => open_entry(keystore, policy, key, sealed, true).map(Some),
+    let path = file_of(keystore, wanted)?;
+    locked!(path);
+    let stored = file::load(&path).map_err(|error| error.with_key(key))?;
+    if !stored.entries.contains_key(key) {
+        return Ok(None);
+    }
+    let (stored, policy) = readable(keystore, wanted, &path, stored, key)?;
+    match stored.entries.get(key) {
+        Some(sealed) => open_entry(keystore, &policy, key, sealed, true).map(Some),
         None => Ok(None),
     }
 }
@@ -127,40 +247,51 @@ pub(crate) fn contains_key(
     key: &str,
 ) -> Result<bool, SecureStorageError> {
     let path = file_of(keystore, policy)?;
-    let entries = file::load(&path).map_err(|error| error.with_key(key))?;
-    Ok(entries.contains_key(key))
+    let stored = file::load(&path).map_err(|error| error.with_key(key))?;
+    Ok(stored.entries.contains_key(key))
 }
 
 pub(crate) fn delete(
     keystore: &dyn Keystore,
-    policy: &Policy,
+    wanted: &Policy,
     key: &str,
 ) -> Result<(), SecureStorageError> {
-    let path = file_of(keystore, policy)?;
-    let mut entries = file::load(&path).map_err(|error| error.with_key(key))?;
-    if policy.per_operation && entries.contains_key(key) {
+    let path = file_of(keystore, wanted)?;
+    locked!(path);
+    let mut stored = file::load(&path).map_err(|error| error.with_key(key))?;
+    if !stored.entries.contains_key(key) {
+        return Ok(());
+    }
+    let policy = match current_key(keystore, wanted, &stored).ok().flatten() {
+        Some(current) if current.per_operation => current,
+        _ => wanted.clone(),
+    };
+    if policy.per_operation {
         keystore
-            .authenticate(policy)
+            .authenticate(&policy)
             .map_err(|error| error.error().with_key(key))?;
     }
-    if entries.remove(key).is_some() {
-        file::save(&path, &entries).map_err(|error| error.with_key(key))?;
-    }
-    Ok(())
+    stored.entries.remove(key);
+    file::save(&path, &stored).map_err(|error| error.with_key(key))
 }
 
 pub(crate) fn read_all(
     keystore: &dyn Keystore,
-    policy: &Policy,
+    wanted: &Policy,
 ) -> Result<BTreeMap<String, Zeroizing<String>>, SecureStorageError> {
-    let path = file_of(keystore, policy)?;
-    let entries = file::load(&path)?;
-    if policy.per_operation && !entries.is_empty() {
-        keystore.authenticate(policy).map_err(VaultError::error)?;
+    let path = file_of(keystore, wanted)?;
+    locked!(path);
+    let stored = file::load(&path)?;
+    let Some(first) = stored.entries.keys().next().cloned() else {
+        return Ok(BTreeMap::new());
+    };
+    let (stored, policy) = readable(keystore, wanted, &path, stored, &first)?;
+    if policy.per_operation {
+        keystore.authenticate(&policy).map_err(VaultError::error)?;
     }
     let mut all = BTreeMap::new();
-    for (key, sealed) in &entries {
-        let value = open_entry(keystore, policy, key, sealed, !policy.per_operation)?;
+    for (key, sealed) in &stored.entries {
+        let value = open_entry(keystore, &policy, key, sealed, !policy.per_operation)?;
         all.insert(key.clone(), value);
     }
     Ok(all)
@@ -168,6 +299,13 @@ pub(crate) fn read_all(
 
 pub(crate) fn reset(keystore: &dyn Keystore, policy: &Policy) -> Result<(), SecureStorageError> {
     let path = file_of(keystore, policy)?;
+    locked!(path);
+    let alias = file::load(&path).ok().and_then(|stored| stored.alias);
     file::remove(&path)?;
+    if alias.is_some() {
+        keystore
+            .delete_key(&policy.with_alias(alias))
+            .map_err(VaultError::error)?;
+    }
     keystore.delete_key(policy).map_err(VaultError::error)
 }

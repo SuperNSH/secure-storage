@@ -6,6 +6,8 @@ unsafe extern "C" {
     #[cfg(target_os = "macos")]
     pub fn SecKeychainGetStatus(keychain: *const std::ffi::c_void, status: *mut u32) -> OSStatus;
     pub static kSecAttrAccessible: CFStringRef;
+    pub static kSecAttrCreationDate: CFStringRef;
+    pub static kSecAttrModificationDate: CFStringRef;
     pub static kSecAttrIsInvisible: CFStringRef;
     pub static kSecAttrIsNegative: CFStringRef;
     pub static kSecMatchLimitOne: CFStringRef;

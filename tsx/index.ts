@@ -3,6 +3,7 @@ export {
   type AccessControlFlag,
   type Accessibility,
   type AndroidOptions,
+  type AppleOptions,
   type IOSOptions,
   type LinuxOptions,
   type MacOSOptions,

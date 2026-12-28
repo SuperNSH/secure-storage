@@ -202,6 +202,10 @@ impl SecureStorage {
         self.surface.backend.is_protected_data_available()
     }
 
+    pub async fn protected_data_available(self) -> bool {
+        self.surface.backend.protected_data_available().await
+    }
+
     pub fn on_protected_data_change(&self, listener: impl Fn(bool) + 'static) -> Subscription {
         let stop = self
             .surface
@@ -236,11 +240,10 @@ impl SecureStorage {
         platform: &'a PlatformOptions,
         call: impl Fn() -> BackendFuture<'a, Result<T, SecureStorageError>>,
     ) -> Result<T, SecureStorageError> {
+        let backend = &self.surface.backend;
         match caught(call()).await {
-            Err(error)
-                if error.kind() == ErrorKind::KeyInvalidated && platform.android.reset_on_error =>
-            {
-                caught(self.surface.backend.reset_store(platform))
+            Err(error) if backend.resets_on(platform, error.kind()) => {
+                caught(backend.reset_store(platform))
                     .await
                     .map_err(|_| SecureStorageError::new(ErrorKind::ResetFailed))?;
                 caught(call()).await.map_err(|error| {

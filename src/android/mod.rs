@@ -3,6 +3,8 @@ mod context;
 mod file;
 #[cfg(target_os = "android")]
 mod jni;
+#[cfg(target_os = "android")]
+mod keyguard;
 mod keystore;
 mod store;
 #[cfg(test)]

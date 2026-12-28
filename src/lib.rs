@@ -5,6 +5,10 @@ mod apple;
 mod backend;
 mod error;
 #[cfg(not(target_arch = "wasm32"))]
+mod host;
+#[cfg(not(target_arch = "wasm32"))]
+mod identity;
+#[cfg(not(target_arch = "wasm32"))]
 mod keyring_store;
 #[cfg(not(target_arch = "wasm32"))]
 mod linux;
@@ -39,8 +43,13 @@ pub use reactive::{SecureValue, SecureValueState, use_secure_value};
 pub use store::{SecureStorage, Subscription};
 
 #[cfg(not(target_arch = "wasm32"))]
+pub use host::{HOST_CALLS, answer_host_call};
+#[cfg(not(target_arch = "wasm32"))]
 pub use linux::LinuxBackend;
-pub use native::{NativeSecureStorage, StoreOptions, StoredEntry};
+pub use native::{
+    AndroidStoreOptions, AppleStoreOptions, LinuxStoreOptions, NativeSecureStorage, StoreOptions,
+    StoredEntry, WebStoreOptions, WindowsStoreOptions,
+};
 #[cfg(target_arch = "wasm32")]
 pub use web::WebBackend;
 #[cfg(not(target_arch = "wasm32"))]

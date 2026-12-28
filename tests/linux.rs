@@ -19,6 +19,7 @@ use nsh_secure_storage::{
 };
 
 const ACCOUNT: &str = "com.example.app";
+const APP: &str = "com.example.test";
 
 fn block_on<T>(future: impl Future<Output = T>) -> T {
     tokio::runtime::Builder::new_current_thread()
@@ -30,6 +31,7 @@ fn block_on<T>(future: impl Future<Output = T>) -> T {
 fn storage(keys: &Arc<CredentialStore>, account: &str) -> SecureStorage {
     let mut platform = PlatformOptions::default();
     platform.linux.account_name = account.to_owned();
+    platform.linux.app_id = Some(APP.to_owned());
     let mut options = SecureStorageOptions::default();
     options.platform = platform;
     SecureStorage::with_backend(
@@ -47,9 +49,13 @@ fn write(storage: SecureStorage, key: &str, value: &str) -> Result<(), SecureSto
     block_on(storage.write(key, Some(value), &WriteOptions::default()))
 }
 
+fn scoped(app: &str, account: &str) -> String {
+    format!("nsh-secure-storage/{app}/{account}")
+}
+
 fn fail_next_call(keys: &Arc<CredentialStore>, account: &str, key: &str, error: KeyringError) {
     let entry = keys
-        .build(account, key, None)
+        .build(&scoped(APP, account), key, None)
         .expect("the mock builds an entry");
     let cred: &mock::Cred = entry.as_any().downcast_ref().expect("a mock credential");
     cred.set_error(error);
@@ -340,4 +346,120 @@ fn absent_key_is_none_and_contains_key_agrees() {
     block_on(store.delete("k", &Default::default())).unwrap();
     block_on(store.delete("k", &Default::default())).expect("deleting an absent key succeeds");
     assert!(!block_on(store.contains_key("k", &Default::default())).unwrap());
+}
+
+fn app(keys: &Arc<CredentialStore>, app: &str) -> SecureStorage {
+    let mut platform = PlatformOptions::default();
+    platform.linux.app_id = Some(app.to_owned());
+    let mut options = SecureStorageOptions::default();
+    options.platform = platform;
+    SecureStorage::with_backend(
+        Arc::new(LinuxBackend::with_store(Arc::clone(keys))),
+        options,
+    )
+}
+
+fn all(storage: SecureStorage) -> Vec<(String, String)> {
+    block_on(storage.read_all(&Default::default()))
+        .expect("read_all succeeds")
+        .into_iter()
+        .map(|(key, value)| (key, value.to_string()))
+        .collect()
+}
+
+fn pairs(entries: &[(&str, &str)]) -> Vec<(String, String)> {
+    entries
+        .iter()
+        .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+        .collect()
+}
+
+fn old_layout(keys: &Arc<CredentialStore>, entries: &[(&str, &str)]) {
+    for (key, value) in entries {
+        keys.build("nsh_secure_storage", key, None)
+            .expect("the mock builds an entry")
+            .set_secret(value.as_bytes())
+            .expect("the old item is stored");
+    }
+}
+
+fn old_value(keys: &Arc<CredentialStore>, key: &str) -> Option<Vec<u8>> {
+    keys.build("nsh_secure_storage", key, None)
+        .expect("the mock builds an entry")
+        .get_secret()
+        .ok()
+}
+
+#[test]
+fn linux_two_apps_with_default_options_do_not_share_items() {
+    let keys: Arc<CredentialStore> = mock::Store::new().unwrap();
+    let one = app(&keys, "com.example.one");
+    let two = app(&keys, "com.example.two");
+    write(one, "token", "from one").unwrap();
+    assert_eq!(read(two, "token").unwrap(), None);
+    assert!(all(two).is_empty());
+    write(two, "token", "from two").unwrap();
+    block_on(two.delete_all(&Default::default())).unwrap();
+    assert_eq!(read(one, "token").unwrap().as_deref(), Some("from one"));
+}
+
+#[test]
+fn linux_items_written_before_app_scoping_are_still_read() {
+    let keys: Arc<CredentialStore> = mock::Store::new().unwrap();
+    old_layout(&keys, &[("kept", "old kept"), ("token", "old token")]);
+    let store = app(&keys, APP);
+    assert_eq!(read(store, "token").unwrap().as_deref(), Some("old token"));
+    assert!(block_on(store.contains_key("kept", &Default::default())).unwrap());
+    write(store, "token", "new token").unwrap();
+    assert_eq!(
+        all(store),
+        pairs(&[("kept", "old kept"), ("token", "new token")])
+    );
+    assert_eq!(
+        old_value(&keys, "token"),
+        Some(b"old token".to_vec()),
+        "a write leaves the shared item alone"
+    );
+}
+
+#[test]
+fn linux_deleting_never_removes_the_shared_items() {
+    let keys: Arc<CredentialStore> = mock::Store::new().unwrap();
+    old_layout(&keys, &[("kept", "old kept"), ("token", "old token")]);
+    let store = app(&keys, APP);
+    block_on(store.delete("token", &Default::default())).unwrap();
+    assert_eq!(read(store, "token").unwrap(), None, "deleted stays deleted");
+    assert_eq!(all(store), pairs(&[("kept", "old kept")]));
+    assert_eq!(old_value(&keys, "token"), Some(b"old token".to_vec()));
+
+    block_on(store.delete_all(&Default::default())).unwrap();
+    assert_eq!(read(store, "kept").unwrap(), None);
+    assert!(all(store).is_empty());
+    assert_eq!(old_value(&keys, "kept"), Some(b"old kept".to_vec()));
+    let other = app(&keys, "com.example.other");
+    assert_eq!(read(other, "token").unwrap().as_deref(), Some("old token"));
+}
+
+#[test]
+fn linux_shared_items_can_be_left_unread() {
+    let keys: Arc<CredentialStore> = mock::Store::new().unwrap();
+    old_layout(&keys, &[("token", "old token")]);
+    let mut platform = PlatformOptions::default();
+    platform.linux.app_id = Some(APP.to_owned());
+    platform.linux.read_shared_items = false;
+    let mut options = SecureStorageOptions::default();
+    options.platform = platform;
+    let store = SecureStorage::with_backend(
+        Arc::new(LinuxBackend::with_store(Arc::clone(&keys))),
+        options,
+    );
+    assert_eq!(read(store, "token").unwrap(), None);
+    assert!(all(store).is_empty());
+}
+
+#[test]
+fn linux_an_app_id_with_a_separator_is_refused() {
+    let keys: Arc<CredentialStore> = mock::Store::new().unwrap();
+    let error = read(app(&keys, "a/b"), "token").unwrap_err();
+    assert_eq!(error.code(), "ERR_SECURE_STORAGE_NOT_AVAILABLE");
 }

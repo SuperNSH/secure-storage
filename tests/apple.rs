@@ -312,6 +312,7 @@ fn apple_locked_device_returns_coded_error() {
 fn macos_data_protection_without_entitlement_names_the_fix() {
     let mut platform = PlatformOptions::default();
     platform.macos.apple.account_name = "nss-entitlement".to_owned();
+    platform.macos.login_keychain_fallback = false;
     let storage = SecureStorage::new(with_platform(platform));
     let error = run(storage.write("k", Some("v"), &WriteOptions::default())).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::MissingEntitlement);
@@ -352,4 +353,169 @@ fn apple_default_accessibility_is_this_device_only() {
             .accessibility,
         KeychainAccessibility::UnlockedThisDevice
     );
+}
+
+#[test]
+fn macos_delete_all_ignores_the_result_limit() {
+    let scratch = ScratchKeychain::create("limit");
+    let mut platform = options(&scratch.path, "nss-limit");
+    platform.macos.apple.result_limit = Some(1);
+    let limited = SecureStorage::new(with_platform(platform));
+    let plain = store(&scratch.path, "nss-limit");
+    for key in ["a", "b", "c"] {
+        write(plain, key, key);
+    }
+    assert_eq!(
+        run(limited.read_all(&Default::default())).unwrap().len(),
+        1,
+        "the limit still shortens read_all"
+    );
+    run(limited.delete_all(&Default::default())).unwrap();
+    assert!(run(plain.read_all(&Default::default())).unwrap().is_empty());
+}
+
+#[test]
+fn macos_a_keychain_file_that_does_not_exist_is_an_error() {
+    let missing = std::env::temp_dir().join(format!(
+        "nsh-secure-storage-missing-{}.keychain-db",
+        std::process::id()
+    ));
+    let storage = store(&missing, "nss-missing");
+    let error = run(storage.write("k", Some("v"), &WriteOptions::default())).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::NotAvailable);
+    let error = run(storage.read("k", &ReadOptions::default())).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::NotAvailable);
+}
+
+#[test]
+fn macos_a_keychain_path_with_the_data_protection_keychain_is_refused() {
+    let scratch = ScratchKeychain::create("ignored-path");
+    let mut platform = options(&scratch.path, "nss-ignored-path");
+    platform.macos.uses_data_protection_keychain = true;
+    let storage = SecureStorage::new(with_platform(platform));
+    let error = run(storage.write("k", Some("v"), &WriteOptions::default())).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::NotAvailable);
+}
+
+#[test]
+fn apple_creation_date_is_applied() {
+    let scratch = ScratchKeychain::create("dates");
+    let mut platform = options(&scratch.path, "nss-dates");
+    platform.macos.apple.creation_date =
+        Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000));
+    let storage = SecureStorage::new(with_platform(platform));
+    let apple_epoch = 978_307_200.0;
+    let applied = |key: &str| {
+        let found = creation_date(&scratch.path, "nss-dates", key);
+        assert!(
+            (found - (1_000_000_000.0 - apple_epoch)).abs() < 1.0,
+            "{key}: {found}"
+        );
+    };
+    write(storage, "added", "v");
+    applied("added");
+    write(store(&scratch.path, "nss-dates"), "updated", "one");
+    write(storage, "updated", "two");
+    applied("updated");
+    assert_eq!(read(storage, "updated").as_deref(), Some("two"));
+}
+
+#[test]
+fn apple_creation_date_is_applied_or_nothing_is_stored() {
+    let scratch = ScratchKeychain::create("unset-date");
+    let plain = store(&scratch.path, "nss-unset-date");
+    write(plain, "kept", "old");
+    let mut platform = options(&scratch.path, "nss-unset-date");
+    platform.macos.apple.creation_date =
+        Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(400_000_000_000));
+    let storage = SecureStorage::new(with_platform(platform));
+    for key in ["added", "kept"] {
+        let error = run(storage.write(key, Some("new"), &WriteOptions::default())).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Backend, "{key}");
+    }
+    assert_eq!(
+        read(plain, "added"),
+        None,
+        "a failed first write stores nothing"
+    );
+    assert!(!run(plain.contains_key("added", &Default::default())).unwrap());
+    assert_eq!(read(plain, "kept").as_deref(), Some("old"));
+}
+
+#[test]
+fn apple_persistent_reference_is_returned_when_asked_for() {
+    let scratch = ScratchKeychain::create("reference");
+    write(store(&scratch.path, "nss-reference"), "k", "the-value");
+    let mut platform = options(&scratch.path, "nss-reference");
+    platform.macos.apple.should_return_persistent_reference = Some(true);
+    let storage = SecureStorage::new(with_platform(platform));
+    let reference = read(storage, "k").expect("a reference");
+    assert_ne!(reference, "the-value");
+    assert!(
+        reference
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "+/=".contains(c)),
+        "the reference is base64"
+    );
+}
+
+#[test]
+fn apple_items_under_a_previous_name_are_read_and_deleted() {
+    let scratch = ScratchKeychain::create("previous");
+    let old = store(&scratch.path, "nss-previous-old");
+    write(old, "kept", "old value");
+    write(old, "token", "old token");
+    let mut platform = options(&scratch.path, "nss-previous-new");
+    platform.macos.apple.previous_account_name = Some("nss-previous-old".to_owned());
+    let new = SecureStorage::new(with_platform(platform));
+    assert_eq!(read(new, "token").as_deref(), Some("old token"));
+    write(new, "token", "new token");
+    assert_eq!(read(new, "token").as_deref(), Some("new token"));
+    assert_eq!(run(new.read_all(&Default::default())).unwrap().len(), 2);
+    assert_eq!(read(old, "kept").as_deref(), Some("old value"));
+    run(new.delete("token", &Default::default())).unwrap();
+    assert_eq!(read(new, "token"), None, "the old copy does not come back");
+    run(new.delete_all(&Default::default())).unwrap();
+    assert!(run(new.read_all(&Default::default())).unwrap().is_empty());
+}
+
+#[test]
+fn macos_secure_enclave_is_refused_on_the_file_keychain() {
+    let scratch = ScratchKeychain::create("enclave");
+    let mut platform = options(&scratch.path, "nss-enclave");
+    platform.macos.apple.use_secure_enclave = true;
+    let storage = SecureStorage::new(with_platform(platform));
+    let error = run(storage.write("k", Some("v"), &WriteOptions::default())).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::NotAvailable);
+}
+
+#[test]
+fn macos_unsigned_processes_use_the_login_keychain() {
+    if std::env::var_os("NSH_SECURE_STORAGE_DEFAULT_KEYCHAIN_TESTS").is_none() {
+        eprintln!("skipped: needs a throwaway default keychain, which CI sets up");
+        return;
+    }
+    no_dialogs();
+    let mut platform = PlatformOptions::default();
+    platform.macos.app_id = Some("dev.supernsh.secure-storage-test".to_owned());
+    platform.macos.apple.account_name = format!("nss-fallback-{}", std::process::id());
+    let storage = SecureStorage::new(with_platform(platform.clone()));
+    write(storage, "token", "first");
+    write(storage, "token", "second");
+    assert_eq!(read(storage, "token").as_deref(), Some("second"));
+    assert!(run(storage.contains_key("token", &Default::default())).unwrap());
+    assert_eq!(run(storage.read_all(&Default::default())).unwrap().len(), 1);
+
+    let mut other = platform.clone();
+    other.macos.app_id = Some("dev.supernsh.another-app".to_owned());
+    assert_eq!(
+        read(SecureStorage::new(with_platform(other)), "token"),
+        None
+    );
+
+    run(storage.delete("token", &Default::default())).unwrap();
+    assert_eq!(read(storage, "token"), None);
+    write(storage, "token", "third");
+    run(storage.delete_all(&Default::default())).unwrap();
+    assert_eq!(read(storage, "token"), None);
 }

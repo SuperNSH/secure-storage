@@ -30,6 +30,19 @@ pub struct PlatformOptions {
     pub web: WebOptions,
 }
 
+impl PlatformOptions {
+    #[must_use]
+    pub fn with_store_name(mut self, name: &str) -> Self {
+        self.ios.apple.account_name = name.to_owned();
+        self.macos.apple.account_name = name.to_owned();
+        self.android.storage_namespace = Some(name.to_owned());
+        self.windows.account_name = name.to_owned();
+        self.linux.account_name = name.to_owned();
+        self.web.db_name = name.to_owned();
+        self
+    }
+}
+
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum KeychainAccessibility {
@@ -83,6 +96,8 @@ pub struct AppleOptions {
     pub should_return_persistent_reference: Option<bool>,
     pub authentication_ui: Option<AuthenticationUi>,
     pub use_secure_enclave: bool,
+    pub previous_account_name: Option<String>,
+    pub previous_group_id: Option<String>,
 }
 
 impl Default for AppleOptions {
@@ -105,6 +120,8 @@ impl Default for AppleOptions {
             should_return_persistent_reference: None,
             authentication_ui: None,
             use_secure_enclave: false,
+            previous_account_name: None,
+            previous_group_id: None,
         }
     }
 }
@@ -121,6 +138,8 @@ pub struct MacOsOptions {
     pub apple: AppleOptions,
     pub uses_data_protection_keychain: bool,
     pub keychain_path: Option<PathBuf>,
+    pub app_id: Option<String>,
+    pub login_keychain_fallback: bool,
 }
 
 impl Default for MacOsOptions {
@@ -129,6 +148,8 @@ impl Default for MacOsOptions {
             apple: AppleOptions::default(),
             uses_data_protection_keychain: true,
             keychain_path: None,
+            app_id: None,
+            login_keychain_fallback: true,
         }
     }
 }
@@ -178,6 +199,7 @@ pub enum AndroidBiometricType {
 pub struct WindowsOptions {
     pub app_id: Option<String>,
     pub account_name: String,
+    pub reset_on_error: bool,
 }
 
 impl Default for WindowsOptions {
@@ -185,6 +207,7 @@ impl Default for WindowsOptions {
         Self {
             app_id: None,
             account_name: "nsh_secure_storage".to_owned(),
+            reset_on_error: false,
         }
     }
 }
@@ -193,12 +216,18 @@ impl Default for WindowsOptions {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinuxOptions {
     pub account_name: String,
+    pub app_id: Option<String>,
+    pub read_shared_items: bool,
+    pub prompt_timeout_ms: u32,
 }
 
 impl Default for LinuxOptions {
     fn default() -> Self {
         Self {
             account_name: "nsh_secure_storage".to_owned(),
+            app_id: None,
+            read_shared_items: true,
+            prompt_timeout_ms: 120_000,
         }
     }
 }

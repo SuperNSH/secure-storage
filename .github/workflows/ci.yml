@@ -72,12 +72,24 @@ jobs:
           save-cache: ${{ github.ref == 'refs/heads/master' }}
           pr-comment: false
       - run: cargo clippy -p nsh-secure-storage --all-targets --all-features -- -D warnings
+      - name: Make a throwaway default keychain
+        if: runner.os == 'macOS'
+        run: |
+          keychain="$RUNNER_TEMP/throwaway.keychain-db"
+          security create-keychain -p "" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "" "$keychain"
+          security list-keychains -d user -s "$keychain"
+          security default-keychain -d user -s "$keychain"
+          echo "NSH_SECURE_STORAGE_DEFAULT_KEYCHAIN_TESTS=1" >> "$GITHUB_ENV"
       - name: Test
         if: runner.os != 'Linux'
+        env:
+          NSH_SECURE_STORAGE_WINDOWS_TESTS: "1"
         run: cargo test -p nsh-secure-storage --all-features --no-fail-fast
       - name: Test against a real Secret Service
         if: runner.os == 'Linux'
-        run: sh tools/linux-test/entrypoint.sh "timeout 600 cargo test -p nsh-secure-storage --all-features --no-fail-fast -- --skip linux_secret_service_locked_keyring" "timeout 300 cargo test -p nsh-secure-storage --all-features --test linux_locked_keyring"
+        run: sh tools/linux-test/entrypoint.sh "timeout 600 cargo test -p nsh-secure-storage --all-features --no-fail-fast -- --skip linux_secret_service_locked_keyring --skip linux_prompt_ --skip linux_restart_" "timeout 300 cargo test -p nsh-secure-storage --all-features --test linux_locked_keyring" "timeout 300 cargo test -p nsh-secure-storage --all-features --test linux_prompt" "timeout 300 cargo test -p nsh-secure-storage --all-features --test linux_restart"
       - name: The Rust example, checked and tested
         working-directory: examples/rust-app
         run: |
@@ -177,13 +189,16 @@ jobs:
       - name: Check, build and test the TSX example
         working-directory: examples/tsx-app
         run: |
+          set -o pipefail
           nsh check
           nsh build 2>&1 | tee build.log
-          ! grep -i warn build.log | grep -v 'without a doc comment'
+          if grep -i warn build.log | grep -v 'without a doc comment'; then exit 1; fi
           nsh test
-      - name: Check the demo
+      - name: Check the demo, and test it against a real Secret Service
         working-directory: examples/demo
-        run: nsh check
+        run: |
+          nsh check
+          sh ../../tools/linux-test/entrypoint.sh "timeout 1200 nsh test"
 
   ios-keychain:
     runs-on: macos-latest
@@ -216,6 +231,15 @@ jobs:
           save-cache: ${{ github.ref == 'refs/heads/master' }}
           pr-comment: false
       - run: tools/ios-test/run.sh "${{ steps.simulator.outputs.udid }}"
+      - name: Install NSH
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: The app keeps its value in the simulator's Keychain
+        working-directory: tools/device-app
+        timeout-minutes: 30
+        run: nsh test --target ios --device "${{ steps.simulator.outputs.udid }}" tests/round-trip.test.tsx
 
   android-dex:
     runs-on: ubuntu-latest
@@ -244,14 +268,73 @@ jobs:
           curl -fsSL https://nsh.dev/install.sh | sh
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Make a throwaway default keychain
+        run: |
+          keychain="$RUNNER_TEMP/throwaway.keychain-db"
+          security create-keychain -p "" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "" "$keychain"
+          security list-keychains -d user -s "$keychain"
+          security default-keychain -d user -s "$keychain"
+      - name: The demo keeps its value in the default keychain
+        working-directory: examples/demo
+        timeout-minutes: 40
+        run: nsh test
       - name: Test
         working-directory: tools/keychain-app
+        timeout-minutes: 40
         run: |
+          set -o pipefail
           mkdir -p .nsh
           security create-keychain -p "" "$PWD/.nsh/throwaway.keychain-db"
           security unlock-keychain -p "" "$PWD/.nsh/throwaway.keychain-db"
           sed -i '' "s|^const KEYCHAIN = .*|const KEYCHAIN = \"$PWD/.nsh/throwaway.keychain-db\";|" tests/keychain.test.tsx
-          timeout 2400 nsh test 2>&1 | tee test.log
+          nsh test 2>&1 | tee test.log
+
+  android-emulator:
+    name: runner test (android api ${{ matrix.api }}, emulator)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 35]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: stable
+          targets: x86_64-linux-android
+      - name: Install Linux packages
+        run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
+      - name: Install NSH
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # why: kache saves even when a job fails, and GitHub never replaces a saved cache, so it starts after installs.
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
+        with:
+          version: v2.5.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: test-android-${{ matrix.api }}
+          cache-key-prefix: kache-test-android-${{ matrix.api }}
+          max-size: 2GiB
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
+          pr-comment: false
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Point NSH at the NDK
+        run: echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          script: tools/android-test/run.sh
 
   web-runner:
     name: runner test (web, headless Chrome)

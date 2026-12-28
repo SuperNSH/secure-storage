@@ -344,3 +344,47 @@ fn windows_absent_key_is_none_and_contains_key_agrees() {
     assert!(!block_on(store.contains_key("k", &Default::default())).unwrap());
     assert_eq!(read(store, "k").unwrap(), None);
 }
+
+fn resetting(
+    keys: &Arc<CredentialStore>,
+    root: &Path,
+    windows: bool,
+    android: bool,
+) -> SecureStorage {
+    let mut platform = PlatformOptions::default();
+    platform.windows.app_id = Some("com.example.app".to_owned());
+    platform.windows.reset_on_error = windows;
+    platform.android.reset_on_error = android;
+    let mut options = SecureStorageOptions::default();
+    options.platform = platform;
+    let backend = WindowsBackend::new(Arc::clone(keys), root.to_path_buf());
+    SecureStorage::with_backend(Arc::new(backend), options)
+}
+
+fn lose_the_key(keys: &Arc<CredentialStore>) {
+    key_entry(keys, "com.example.app", "nsh_secure_storage")
+        .delete_credential()
+        .expect("the key is removed");
+}
+
+#[test]
+fn windows_reset_on_error_resets_and_writes_again() {
+    let scratch = Scratch::new("reset");
+    let keys = new_keys();
+    let store = resetting(&keys, &scratch.0, true, false);
+    write(store, "token", "before").unwrap();
+    lose_the_key(&keys);
+    write(store, "token", "after").expect("the store resets and takes the value");
+    assert_eq!(read(store, "token").unwrap().as_deref(), Some("after"));
+}
+
+#[test]
+fn windows_a_lost_key_is_reported_unless_windows_reset_is_on() {
+    let scratch = Scratch::new("no-reset");
+    let keys = new_keys();
+    let store = resetting(&keys, &scratch.0, false, true);
+    write(store, "token", "before").unwrap();
+    lose_the_key(&keys);
+    let error = read(store, "token").unwrap_err();
+    assert_eq!(error.code(), "ERR_SECURE_STORAGE_KEY_INVALIDATED");
+}

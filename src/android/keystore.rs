@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use crate::{
@@ -42,6 +43,29 @@ pub(crate) struct Sealed {
     pub(crate) data: Vec<u8>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Protection {
+    pub(crate) auth: bool,
+    pub(crate) per_operation: bool,
+    pub(crate) strong_only: bool,
+    pub(crate) strongbox: bool,
+}
+
+impl Protection {
+    pub(crate) fn covers(self, wanted: Self) -> bool {
+        self.union(wanted) == self
+    }
+
+    pub(crate) fn union(self, other: Self) -> Self {
+        Self {
+            auth: self.auth || other.auth,
+            per_operation: self.per_operation || other.per_operation,
+            strong_only: self.strong_only || other.strong_only,
+            strongbox: self.strongbox || other.strongbox,
+        }
+    }
+}
+
 pub(crate) trait Keystore: Send + Sync {
     fn no_backup_dir(&self) -> Result<PathBuf, VaultError>;
 
@@ -50,6 +74,8 @@ pub(crate) trait Keystore: Send + Sync {
     fn create_key(&self, policy: &Policy) -> Result<(), VaultError>;
 
     fn delete_key(&self, policy: &Policy) -> Result<(), VaultError>;
+
+    fn protection(&self, policy: &Policy) -> Result<Protection, VaultError>;
 
     fn authenticate(&self, policy: &Policy) -> Result<(), VaultError>;
 
@@ -66,6 +92,7 @@ pub(crate) trait Keystore: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Policy {
     namespace: String,
+    alias: Option<String>,
     pub(crate) reset_on_error: bool,
     pub(crate) user_auth: bool,
     pub(crate) per_operation: bool,
@@ -88,6 +115,7 @@ impl Policy {
         };
         Self {
             namespace: or_default(&android.storage_namespace, DEFAULT_NAMESPACE),
+            alias: None,
             reset_on_error: android.reset_on_error,
             user_auth: android.enforce_biometrics || android.require_biometrics_per_operation,
             per_operation: android.require_biometrics_per_operation,
@@ -108,7 +136,44 @@ impl Policy {
     }
 
     pub(crate) fn alias(&self) -> String {
-        format!("nsh-secure-storage.{}", self.namespace)
+        match &self.alias {
+            Some(alias) => alias.clone(),
+            None => format!("nsh-secure-storage.{}", self.namespace),
+        }
+    }
+
+    pub(crate) fn generation_alias(&self, generation: u32) -> String {
+        format!("nsh-secure-storage#{generation}.{}", self.namespace)
+    }
+
+    pub(crate) fn with_alias(&self, alias: Option<String>) -> Self {
+        Self {
+            alias,
+            ..self.clone()
+        }
+    }
+
+    pub(crate) fn protection(&self) -> Protection {
+        Protection {
+            auth: self.user_auth,
+            per_operation: self.per_operation,
+            strong_only: self.user_auth && self.strong_only,
+            strongbox: self.strongbox,
+        }
+    }
+
+    pub(crate) fn with_protection(&self, protection: Protection) -> Self {
+        Self {
+            user_auth: protection.auth,
+            per_operation: protection.per_operation,
+            strong_only: if protection.auth {
+                protection.strong_only
+            } else {
+                self.strong_only
+            },
+            strongbox: protection.strongbox,
+            ..self.clone()
+        }
     }
 
     pub(crate) fn store_id(&self) -> String {

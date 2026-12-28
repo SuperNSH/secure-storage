@@ -54,8 +54,17 @@ pub trait Backend: Send + Sync {
         Box::pin(async { Err(SecureStorageError::new(ErrorKind::NotAvailable)) })
     }
 
+    fn resets_on(&self, options: &PlatformOptions, kind: ErrorKind) -> bool {
+        kind == ErrorKind::KeyInvalidated && options.android.reset_on_error
+    }
+
     fn is_protected_data_available(&self) -> bool {
         true
+    }
+
+    fn protected_data_available<'a>(&'a self) -> BackendFuture<'a, bool> {
+        let available = self.is_protected_data_available();
+        Box::pin(async move { available })
     }
 
     fn on_protected_data_change(&self, _listener: Rc<dyn Fn(bool)>) -> Box<dyn FnOnce()> {

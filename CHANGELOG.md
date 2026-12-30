@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.1] - 2026-12-30
+
+- Require NSH 0.12.0.
+
 ## [0.6.0] - 2026-12-28
 
 - **Breaking:** Linux files items per app. Old items are still read and never deleted, so other apps of this library can read them while `read_shared_items` is on.
